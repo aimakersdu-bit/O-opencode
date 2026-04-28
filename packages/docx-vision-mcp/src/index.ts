@@ -1,6 +1,5 @@
-import { serve } from "@hono/node-server"
 import { createMcpServer } from "./server/mcp"
-import { createApp } from "./server/app"
+import { createServerFromMcp } from "./server/app"
 
 const PORT = parseInt(process.env.PORT ?? "3000", 10)
 const DASHSCOPE_API_KEY = process.env.DASHSCOPE_API_KEY
@@ -11,17 +10,9 @@ if (!DASHSCOPE_API_KEY) {
 }
 
 const mcpServer = createMcpServer()
-const app = createApp(mcpServer)
+const server = createServerFromMcp(mcpServer)
 
-console.log(`Starting docx-vision-mcp server on port ${PORT}`)
-
-serve(
-  {
-    fetch: app.fetch,
-    port: PORT,
-  },
-  (info) => {
-    console.log(`Server running at http://localhost:${info.port}`)
-    console.log(`MCP endpoint: http://localhost:${info.port}/mcp`)
-  },
-)
+server.listen(PORT, () => {
+  console.log(`Server running at http://localhost:${PORT}`)
+  console.log(`MCP endpoint: http://localhost:${PORT}/mcp`)
+})
