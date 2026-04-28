@@ -32,7 +32,9 @@ describe("DocxParser", () => {
     fs.unlinkSync(filePath)
 
     const textElements = result.elements.filter((e) => e._tag === "text").map((e) => e.content)
-    expect(textElements).toContain("Hello World")
+    const combinedText = textElements.join(" ")
+    expect(combinedText).toContain("Hello World")
+    expect(combinedText).toContain("Second paragraph")
     expect(result.elements.filter((e) => e._tag === "image")).toHaveLength(0)
   })
 

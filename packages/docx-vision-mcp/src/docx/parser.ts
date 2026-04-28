@@ -77,7 +77,12 @@ function extractElements(
   if ("w:t" in obj) {
     const text = obj["w:t"]
     if (typeof text === "string" && text.trim().length > 0) {
-      elements.push({ _tag: "text", content: text })
+      const last = elements.at(-1)
+      if (last && last._tag === "text") {
+        elements[elements.length - 1] = { _tag: "text", content: last.content + text }
+      } else {
+        elements.push({ _tag: "text", content: text })
+      }
     }
   }
 
