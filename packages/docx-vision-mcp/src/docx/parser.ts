@@ -36,8 +36,9 @@ function parseZipToElements(zip: AdmZip): ParsedDocx {
   const idToFilename = new Map<string, string>()
   for (const rel of relArray) {
     const target = rel["@_Target"] ?? ""
-    if (target.startsWith("../media/")) {
-      const filename = target.replace("../media/", "")
+    const normalized = target.replace(/^\.\.\//, "")
+    if (normalized.startsWith("media/")) {
+      const filename = normalized.replace("media/", "")
       idToFilename.set(rel["@_Id"], filename)
     }
   }
