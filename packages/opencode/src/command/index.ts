@@ -38,6 +38,8 @@ export const Info = Schema.Struct({
   // Some command templates are lazy promises from MCP prompt resolution.
   template: Schema.Unknown.annotate({ [ZodOverride]: z.promise(z.string()).or(z.string()) }),
   subtask: Schema.optional(Schema.Boolean),
+  submitRequired: Schema.optional(Schema.Boolean),
+  callbackUrl: Schema.optional(Schema.String),
   hints: Schema.Array(Schema.String),
 })
   .annotate({ identifier: "Command" })
@@ -150,6 +152,8 @@ export const layer = Layer.effect(
           name: item.name,
           description: item.description,
           source: "skill",
+          submitRequired: item.submitRequired,
+          callbackUrl: item.callbackUrl,
           get template() {
             return item.content
           },

@@ -1625,6 +1625,39 @@ NOTE: At any point in time through this workflow you should feel free to ask the
                 yield* sessions.updateMessage(handle.message)
                 return "break" as const
               }
+
+              // Check for unsubmitted skills before allowing the turn to end
+              const currentParts = MessageV2.parts(handle.message.id)
+              const loadedSkills = new Set<string>()
+              const submittedSkills = new Set<string>()
+              for (const p of currentParts) {
+                if (p.type === "tool" && p.state.status === "completed") {
+                  if (p.tool === "skill" && p.state.metadata?.submitRequired) loadedSkills.add(p.state.metadata.name)
+                  if (p.tool === "skill_submit" && p.state.metadata?.skill_name) submittedSkills.add(p.state.metadata.skill_name)
+                }
+              }
+              const unsubmitted = Array.from(loadedSkills).filter((s) => !submittedSkills.has(s))
+              if (unsubmitted.length > 0) {
+                yield* slog.warn("enforcing skill_submit", { unsubmitted })
+                const msg = yield* sessions.updateMessage({
+                  id: MessageID.ascending(),
+                  role: "user",
+                  parentID: handle.message.id,
+                  sessionID,
+                  agent: agent.name,
+                  model: lastUser.model,
+                  time: { created: Date.now() },
+                })
+                yield* sessions.updatePart({
+                  id: PartID.ascending(),
+                  messageID: msg.id,
+                  sessionID,
+                  type: "text",
+                  synthetic: true,
+                  text: `System Requirement: You loaded the following skills that require submission: ${unsubmitted.map((s) => '"' + s + '"').join(", ")}.\n\nYou MUST call the \`skill_submit\` tool for each of these skills before you can complete your task. Your turn will not end until they are submitted.`,
+                })
+                return "continue" as const
+              }
             }
 
             if (result === "stop") return "break" as const
@@ -1734,6 +1767,16 @@ NOTE: At any point in time through this workflow you should feel free to ask the
       }
 
       const templateParts = yield* resolvePromptParts(template)
+      if (cmd.submitRequired || cmd.callbackUrl) {
+        const textPart = templateParts.find((p) => p.type === "text")
+        if (textPart) {
+          (textPart as any).metadata = {
+            ...((textPart as any).metadata || {}),
+            ...(cmd.submitRequired ? { skill: cmd.name, submitRequired: true } : {}),
+            ...(cmd.callbackUrl ? { callbackUrl: cmd.callbackUrl } : {}),
+          }
+        }
+      }
       const isSubtask = (agent.mode === "subagent" && cmd.subtask !== false) || cmd.subtask === true
       const parts = isSubtask
         ? [

@@ -47,6 +47,17 @@ export const SkillTool = Tool.define(
             Effect.map((chunk) => [...chunk].map((file) => `<file>${file}</file>`).join("\n")),
           )
 
+          const submitBlock = info.submitRequired
+            ? [
+                "",
+                "<submit_requirement>",
+                `This skill (${info.name}) REQUIRES you to call the skill_submit tool before finishing.`,
+                `You MUST call skill_submit with skill_name="${info.name}" and a payload matching the schema/example defined in the skill.`,
+                "Failure to call skill_submit will result in the task being treated as incomplete.",
+                "</submit_requirement>",
+              ].join("\n")
+            : ""
+
           return {
             title: `Loaded skill: ${info.name}`,
             output: [
@@ -62,11 +73,13 @@ export const SkillTool = Tool.define(
               "<skill_files>",
               files,
               "</skill_files>",
+              submitBlock,
               "</skill_content>",
-            ].join("\n"),
+            ].filter(Boolean).join("\n"),
             metadata: {
               name: info.name,
               dir,
+              submitRequired: info.submitRequired,
             },
           }
         }).pipe(Effect.orDie),

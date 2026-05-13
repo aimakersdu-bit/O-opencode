@@ -56,6 +56,11 @@ export const layer: Layer.Layer<Service, never, AppFileSystem.Service | Path.Pat
         const index = new URL("index.json", base).href
         const host = base.slice(0, -1)
 
+        if (process.env.OPENCODE_DISABLE_WEB_TOOLS === "1" || process.env.OPENCODE_DISABLE_WEB_TOOLS === "true") {
+          log.info("skipping remote skill discovery (OPENCODE_DISABLE_WEB_TOOLS)", { url: index })
+          return []
+        }
+
         log.info("fetching index", { url: index })
 
         const data = yield* HttpClientRequest.get(index).pipe(

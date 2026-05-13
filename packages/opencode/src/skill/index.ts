@@ -40,6 +40,8 @@ export const Info = Schema.Struct({
   description: Schema.optional(Schema.String),
   location: Schema.String,
   content: Schema.String,
+  submitRequired: Schema.optional(Schema.Boolean),
+  callbackUrl: Schema.optional(Schema.String),
 }).pipe(withStatics((s) => ({ zod: zod(s) })))
 export type Info = Schema.Schema.Type<typeof Info>
 
@@ -106,6 +108,19 @@ const add = Effect.fnUntraced(function* (state: State, match: string, bus: Bus.I
   const parsed = z.object({ name: z.string(), description: z.string().optional() }).safeParse(md.data)
   if (!parsed.success) return
 
+  const data = md.data as Record<string, unknown>
+  const submitRequired =
+    data.submit === "required" ||
+    data.submit === true ||
+    data.example !== undefined ||
+    data.schema !== undefined ||
+    data.callback_url !== undefined ||
+    data.callback !== undefined
+
+  const callbackUrl =
+    typeof data.callback_url === "string" ? data.callback_url :
+    typeof data.callback === "string" ? data.callback : undefined
+
   if (state.skills[parsed.data.name]) {
     log.warn("duplicate skill name", {
       name: parsed.data.name,
@@ -120,6 +135,8 @@ const add = Effect.fnUntraced(function* (state: State, match: string, bus: Bus.I
     description: parsed.data.description,
     location: match,
     content: md.content,
+    submitRequired,
+    callbackUrl,
   }
 })
 
@@ -301,6 +318,7 @@ export function fmt(list: Info[], opts: { verbose: boolean }) {
           `    <name>${skill.name}</name>`,
           `    <description>${skill.description}</description>`,
           `    <location>${pathToFileURL(skill.location).href}</location>`,
+          `    <submit_required>${skill.submitRequired ?? false}</submit_required>`,
           "  </skill>",
         ]),
       "</available_skills>",
