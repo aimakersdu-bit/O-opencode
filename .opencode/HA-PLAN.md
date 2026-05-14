@@ -21,12 +21,12 @@
                         │   │   │         │   │   │
               ┌─────────▼───▼───▼─────────▼───▼───▼──────────┐
               │                                               │
-              │   Redis (Bus + Lock)    PostgreSQL (Storage)  │
+              │   Redis (Bus + Lock)      MySQL (Storage)     │
               │                                               │
               └───────────────────────────────────────────────┘
 ```
 
-**核心思路：** 将 opencode 从单机工具改造为可水平扩展的无状态服务，通过外部中间件（Redis/PostgreSQL）实现状态共享。
+**核心思路：** 将 opencode 从单机工具改造为可水平扩展的无状态服务，通过外部中间件（Redis/MySQL）实现状态共享。
 
 ---
 
@@ -53,10 +53,10 @@
 | 组件 | 文件 | 说明 |
 |------|------|------|
 | Backend 接口 | `src/lock/backend.ts` | acquireRead/acquireWrite，返回 LockHandle |
-| Lock 工厂 | `src/lock/factory.ts` | 根据配置选择 memory/redis/postgres |
+| Lock 工厂 | `src/lock/factory.ts` | 根据配置选择 memory/redis/mysql |
 | Memory Backend | `src/lock/backends/memory.ts` | 单机模式 |
 | Redis Backend | `src/lock/backends/redis.ts` | Redlock 风格，Lua 脚本保证原子性 |
-| PostgreSQL Backend | `src/lock/backends/postgres.ts` | Advisory Lock |
+| MySQL Backend | `src/lock/backends/mysql.ts` | GET_LOCK / RELEASE_LOCK |
 
 **关键设计：**
 - 读写锁分离（acquireRead / acquireWrite）
@@ -71,15 +71,16 @@
 |------|------|------|
 | Adapter 接口 | `src/storage/adapter.ts` | read/write/update/remove/list |
 | File Adapter | `src/storage/adapters/file.ts` | 本地文件系统（默认） |
-| PostgreSQL Adapter | `src/storage/adapters/postgres.ts` | 共享存储 |
+| MySQL Adapter | `src/storage/adapters/mysql.ts` | 共享存储 |
 | Storage 工厂 | `src/storage/factory.ts` | 根据配置选择 |
 
 **关键设计：**
 - 乐观并发控制（version 字段 + expectedVersion 检查）
 - ConcurrencyConflictError 用于冲突检测
-- PostgreSQL 用 `text[] PRIMARY KEY` 存储复合 key
+- MySQL 用 `VARCHAR(512) PRIMARY KEY` 存储复合 key（JSON 序列化）
 - `update` 方法用 `SELECT ... FOR UPDATE` 保证事务隔离
 - 支持读写分离（readReplicaUrl）
+- value 字段使用 `JSON` 类型（MySQL 5.7+）
 
 ### 4. 熔断器（Circuit Breaker）
 
@@ -132,13 +133,13 @@ OPENCODE_BUS_TRANSPORT=redis          # memory | redis
 OPENCODE_REDIS_URL=redis://redis:6379
 
 # ─── Lock ───
-OPENCODE_LOCK_BACKEND=redis           # memory | redis | postgres
+OPENCODE_LOCK_BACKEND=redis           # memory | redis | mysql
 OPENCODE_LOCK_TTL_MS=30000
 
 # ─── Storage ───
-OPENCODE_STORAGE_ADAPTER=postgres     # file | postgres
-OPENCODE_STORAGE_POSTGRES_URL=postgres://...
-OPENCODE_STORAGE_READ_REPLICA_URL=postgres://...  # 可选
+OPENCODE_STORAGE_ADAPTER=mysql        # file | mysql
+OPENCODE_STORAGE_MYSQL_URL=mysql://user:pass@host:3306/opencode
+OPENCODE_STORAGE_READ_REPLICA_URL=mysql://user:pass@replica:3306/opencode  # 可选
 
 # ─── Circuit Breaker ───
 OPENCODE_CIRCUIT_BREAKER_ENABLED=true
@@ -187,7 +188,7 @@ OPENCODE_REGION=cn-east-1
 | 1.3 | 移植 `src/bus/transport-factory.ts` | 1.2 |
 | 1.4 | 移植 `src/lock/backend.ts` + `backends/memory.ts` + `factory.ts` | 无 |
 | 1.5 | 移植 `src/storage/adapter.ts` + `adapters/file.ts` + `factory.ts` | 无 |
-| 1.6 | 移植 `src/config/ha-config.ts` | 1.1-1.5 |
+| 1.6 | 移植 `src/config/ha-config.ts`（适配 MySQL） | 1.1-1.5 |
 | 1.7 | 移植 `src/server/middleware/inflight.ts` + `correlation.ts` | 无 |
 | 1.8 | 移植 `src/server/health.ts` | 1.3 |
 | 1.9 | 移植 `src/server/shutdown.ts` | 1.3, 1.7 |
@@ -197,19 +198,19 @@ OPENCODE_REGION=cn-east-1
 
 ### Phase 2：外部后端支持
 
-**目标：** 添加 Redis/PostgreSQL 实现，支持多节点部署。
+**目标：** 添加 Redis/MySQL 实现，支持多节点部署。
 
 | 步骤 | 内容 | 依赖 |
 |------|------|------|
 | 2.1 | 添加 `ioredis` 依赖 | - |
 | 2.2 | 移植 `src/bus/transports/redis.ts` | Phase 1 |
 | 2.3 | 移植 `src/lock/backends/redis.ts` | Phase 1 |
-| 2.4 | 添加 `postgres` 依赖 | - |
-| 2.5 | 移植 `src/storage/adapters/postgres.ts` | Phase 1 |
-| 2.6 | 移植 `src/lock/backends/postgres.ts` | Phase 1 |
+| 2.4 | 添加 `mysql2` 依赖 | - |
+| 2.5 | 实现 `src/storage/adapters/mysql.ts` | Phase 1 |
+| 2.6 | 实现 `src/lock/backends/mysql.ts`（GET_LOCK/RELEASE_LOCK） | Phase 1 |
 | 2.7 | 改造 `src/storage/storage.ts`（使用 adapter 接口） | 2.5 |
 
-**验证：** 配置 Redis/PostgreSQL 后多实例能共享状态。
+**验证：** 配置 Redis/MySQL 后多实例能共享状态。
 
 ### Phase 3：服务端增强
 
@@ -243,19 +244,27 @@ OPENCODE_REGION=cn-east-1
 ### 与 bai 分支的兼容性
 
 1. **Bus 改造**：v1.14.48 的 Bus 使用 Effect 框架（`InstanceState`），开源版用的是简单的 Map。需要适配 Effect 的 Layer/Service 模式。
-2. **Storage 改造**：v1.14.48 用 SQLite（drizzle ORM），开源版用文件系统。PostgreSQL adapter 需要替换 SQLite 的 session/message 存储，改动较大。
+2. **Storage 改造**：v1.14.48 用 SQLite（drizzle ORM），开源版用文件系统。MySQL adapter 需要替换 SQLite 的 session/message 存储，改动较大。
 3. **Lock**：v1.14.48 的 `src/util/lock.ts` 已有本地锁实现，需要替换为 backend 接口。
 4. **插件兼容**：claw.ts 插件不受影响，HA 改造对插件层透明。
 
 ### 风险点
 
-- **Storage 迁移**：从 SQLite 迁移到 PostgreSQL 需要数据迁移工具（`src/cli/cmd/migrate.ts`）
+- **Storage 迁移**：从 SQLite 迁移到 MySQL 需要数据迁移工具（`src/cli/cmd/migrate.ts`）
 - **Session 亲和性**：WebSocket/SSE 连接需要 sticky session 或通过 Bus 广播
 - **MCP 共享模式**：多节点共享 MCP server 需要代理层
 
+### MySQL 特殊考虑
+
+- **JSON 类型**：MySQL 5.7+ 原生支持 JSON 列，可直接存储结构化数据
+- **分布式锁**：使用 `GET_LOCK(name, timeout)` / `RELEASE_LOCK(name)` 实现，比 Advisory Lock 更简单
+- **复合 Key**：MySQL 中用 `VARCHAR(512)` + JSON 序列化替代 PostgreSQL 的 `text[]`，或拆分为 `key_prefix` + `key_suffix` 两列
+- **事务隔离**：`SELECT ... FOR UPDATE` 在 InnoDB 中完全支持
+- **连接池**：使用 `mysql2` 的 pool 模式，配合 `waitForConnections: true`
+
 ### 默认行为不变原则
 
-所有新组件默认使用 memory/file 后端，不引入外部依赖。只有显式配置环境变量时才启用 Redis/PostgreSQL。这保证：
+所有新组件默认使用 memory/file 后端，不引入外部依赖。只有显式配置环境变量时才启用 Redis/MySQL。这保证：
 - 单机开发体验不变
 - 现有部署无需改动
 - 渐进式升级到 HA
@@ -269,7 +278,7 @@ OPENCODE_REGION=cn-east-1
 1. **Phase 1 + Health + Shutdown**（1-2 天）— 立即可用于容器化部署
 2. **Phase 3 Circuit Breaker + Rate Limit**（1 天）— 生产稳定性
 3. **Phase 2 Redis Bus**（1 天）— 多实例事件同步
-4. **Phase 2 PostgreSQL Storage**（2-3 天）— 最复杂，需要迁移工具
+4. **Phase 2 MySQL Storage**（2-3 天）— 最复杂，需要迁移工具
 5. **Phase 4 K8s**（1 天）— 部署 manifest
 
 总计约 **6-8 天**工作量。
