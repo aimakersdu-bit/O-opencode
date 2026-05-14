@@ -10,6 +10,9 @@ import { disposeMiddleware } from "./routes/instance/httpapi/lifecycle"
 import { WebSocketTracker } from "./routes/instance/httpapi/websocket-tracker"
 import { PublicApi } from "./routes/instance/httpapi/public"
 import type { CorsOptions } from "./cors"
+// [HA-START]
+import { HaServerSetup } from "../ha/server/setup"
+// [HA-END]
 
 // @ts-ignore This global is needed to prevent ai-sdk from logging warnings to stdout https://github.com/vercel/ai/blob/2dc67e0ef538307f21368db32d5a12345d98831b/packages/ai/src/logger/log-warnings.ts#L85
 globalThis.AI_SDK_LOG_WARNINGS = false
@@ -48,7 +51,17 @@ const defaultHttpApi = (() => {
   return { app }
 })()
 
-export const Default = () => defaultHttpApi
+// [HA-START]
+export const Default = () => {
+  const ctx = HaServerSetup.current()
+  if (!ctx) return defaultHttpApi
+  const app: ServerApp = {
+    fetch: HaServerSetup.wrapFetch(defaultHttpApi.app.fetch, ctx),
+    request: (input, init) => app.fetch(input instanceof Request ? input : new Request(new URL(input, "http://localhost"), init)),
+  }
+  return { app }
+}
+// [HA-END]
 
 export async function openapi() {
   return OpenApi.fromApi(PublicApi)
@@ -121,6 +134,12 @@ export async function listen(opts: ListenOptions): Promise<Listener> {
   } else if (opts.mdns) {
     log.warn("mDNS enabled but hostname is loopback; skipping mDNS publish")
   }
+
+  // [HA-START]
+  await HaServerSetup.init().catch((err) =>
+    log.warn("HA server setup skipped", { error: String(err) }),
+  )
+  // [HA-END]
 
   let forceStopPromise: Promise<void> | undefined
   let stopPromise: Promise<void> | undefined

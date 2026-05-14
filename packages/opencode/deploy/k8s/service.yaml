@@ -1,0 +1,17 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: opencode
+  labels:
+    app.kubernetes.io/name: opencode
+    app.kubernetes.io/instance: opencode
+spec:
+  type: ClusterIP
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+      protocol: TCP
+  selector:
+    app.kubernetes.io/name: opencode
+    app.kubernetes.io/instance: opencode

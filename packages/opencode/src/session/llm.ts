@@ -24,6 +24,9 @@ import { InstallationVersion } from "@opencode-ai/core/installation/version"
 import { EffectBridge } from "@/effect/bridge"
 import * as Option from "effect/Option"
 import * as OtelTracer from "@effect/opentelemetry/Tracer"
+// [HA-START]
+import { HaProviderWrapper } from "@/ha/provider/provider-wrapper"
+// [HA-END]
 
 const log = Log.create({ service: "llm" })
 export const OUTPUT_TOKEN_MAX = ProviderTransform.OUTPUT_TOKEN_MAX
@@ -96,6 +99,10 @@ const live: Layer.Layer<
         ],
         { concurrency: "unbounded" },
       )
+
+      // [HA-START]
+      const wrappedLanguage = HaProviderWrapper.wrap(input.model.providerID, language)
+      // [HA-END]
 
       // TODO: move this to a proper hook
       const isOpenaiOauth = item.id === "openai" && info?.type === "oauth"
@@ -390,7 +397,7 @@ const live: Layer.Layer<
         maxRetries: input.retries ?? 0,
         messages,
         model: wrapLanguageModel({
-          model: language,
+          model: wrappedLanguage,
           middleware: [
             {
               specificationVersion: "v3" as const,

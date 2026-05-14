@@ -329,6 +329,10 @@ export const layer = Layer.effect(
   }),
 )
 
-export const defaultLayer = layer.pipe(Layer.provide(AppFileSystem.defaultLayer), Layer.provide(Git.defaultLayer))
+// [HA-START]
+import { HaStorageLayer } from "../ha/storage/effect-layer"
+
+export const defaultLayer = HaStorageLayer.resolve()
+// [HA-END]
 
 export * as Storage from "./storage"

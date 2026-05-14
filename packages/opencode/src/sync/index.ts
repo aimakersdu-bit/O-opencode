@@ -8,6 +8,7 @@ import { EventSequenceTable, EventTable } from "./event.sql"
 import type { WorkspaceID } from "@/control-plane/schema"
 import { EventID } from "./schema"
 import { Flag } from "@opencode-ai/core/flag/flag"
+import { HaSyncLock } from "../ha/sync/lock-wrapper"
 import { Context, Effect, Layer, Schema as EffectSchema } from "effect"
 import type { DeepMutable } from "@opencode-ai/core/schema"
 import { makeRuntime } from "@/effect/run-service"
@@ -146,25 +147,28 @@ export const layer = Layer.effect(Service)(
           }
         : undefined
 
-      // Note that this is an "immediate" transaction which is critical.
-      // We need to make sure we can safely read and write with nothing
-      // else changing the data from under us
-      Database.transaction(
-        (tx) => {
-          const id = EventID.ascending()
-          const row = tx
-            .select({ seq: EventSequenceTable.seq })
-            .from(EventSequenceTable)
-            .where(eq(EventSequenceTable.aggregate_id, agg))
-            .get()
-          const seq = row?.seq != null ? row.seq + 1 : 0
+      // HA distributed lock: acquire write lock on aggregate before transaction.
+      // For memory backend this is redundant with SQLite IMMEDIATE but harmless.
+      yield* Effect.promise(() =>
+        HaSyncLock.withLock(agg, () => {
+          Database.transaction(
+            (tx) => {
+              const id = EventID.ascending()
+              const row = tx
+                .select({ seq: EventSequenceTable.seq })
+                .from(EventSequenceTable)
+                .where(eq(EventSequenceTable.aggregate_id, agg))
+                .get()
+              const seq = row?.seq != null ? row.seq + 1 : 0
 
-          const event = { id, seq, aggregateID: agg, data }
-          process(def, event, { publish, context })
-        },
-        {
-          behavior: "immediate",
-        },
+              const event = { id, seq, aggregateID: agg, data }
+              process(def, event, { publish, context })
+            },
+            {
+              behavior: "immediate",
+            },
+          )
+        }),
       )
     })
 

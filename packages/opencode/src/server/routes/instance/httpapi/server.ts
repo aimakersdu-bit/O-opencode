@@ -1,5 +1,8 @@
 import { Context, Effect, Layer } from "effect"
 import { HttpApiBuilder, OpenApi } from "effect/unstable/httpapi"
+// [HA-START]
+import { haHealthRoutes } from "@/ha/server/ha-routes"
+// [HA-END]
 import {
   FetchHttpClient,
   HttpClient,
@@ -176,7 +179,9 @@ const uiRoute = HttpRouter.use((router) =>
 ).pipe(Layer.provide(authOnlyRouterLayer))
 
 export function createRoutes(corsOptions?: CorsOptions) {
-  return Layer.mergeAll(rootApiRoutes, eventApiRoutes, instanceRoutes, docRoute, uiRoute).pipe(
+  // [HA-START]
+  return Layer.mergeAll(rootApiRoutes, eventApiRoutes, instanceRoutes, docRoute, haHealthRoutes, uiRoute).pipe(
+  // [HA-END]
     Layer.provide([
       errorLayer,
       compressionLayer,

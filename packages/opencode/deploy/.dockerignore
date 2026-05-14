@@ -1,0 +1,83 @@
+# .dockerignore for opencode HA server image.
+# Copy this file to the repository root before building:
+#   cp packages/opencode/deploy/.dockerignore .dockerignore
+
+# Version control
+.git
+.github
+.husky
+.gitignore
+.gitleaksignore
+
+# IDE and OS files
+.DS_Store
+.vscode
+.zed
+.idea
+*.swp
+*~
+
+# Development tooling
+.kiro
+.opencode
+.ruff_cache
+.turbo
+.worktrees
+
+# Build artifacts
+dist
+ts-dist
+*.bun-build
+target
+a.out
+
+# Infrastructure and deployment (avoid recursion)
+infra/
+nix/
+sdks/
+specs/
+github/
+
+# Packages not needed for server
+packages/app/
+packages/desktop/
+packages/console/
+packages/containers/
+packages/storybook/
+packages/web/
+packages/slack/
+packages/docs/
+packages/enterprise/
+packages/extensions/
+packages/function/
+packages/http-recorder/
+packages/identity/
+packages/llm/
+packages/shared/
+packages/ui/
+packages/util/
+
+# Environment and secrets
+.env
+.env.local
+.sst
+
+# Documentation (not needed in image)
+*.md
+!packages/*/package.json
+LICENSE
+
+# SST / deployment config
+sst.config.ts
+sst-env.d.ts
+flake.*
+
+# Test files
+**/*.test.ts
+**/*.spec.ts
+**/__tests__/
+
+# Logs and temp
+logs/
+tmp/
+playground/
