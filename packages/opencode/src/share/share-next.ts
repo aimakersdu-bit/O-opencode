@@ -14,6 +14,7 @@ import { eq } from "drizzle-orm"
 import { Config } from "@/config/config"
 import * as Log from "@opencode-ai/core/util/log"
 import { SessionShareTable } from "./share.sql"
+import { upsert } from "@/storage/upsert"
 
 const log = Log.create({ service: "share-next" })
 const disabled = process.env["OPENCODE_DISABLE_SHARE"] === "true" || process.env["OPENCODE_DISABLE_SHARE"] === "1"
@@ -77,7 +78,7 @@ export interface Interface {
 export class Service extends Context.Service<Service, Interface>()("@opencode/ShareNext") {}
 
 const db = <T>(fn: (d: Parameters<typeof Database.use>[0] extends (trx: infer D) => any ? D : never) => T) =>
-  Effect.sync(() => Database.use(fn))
+  Effect.promise(async () => await Database.use(fn))
 
 function api(resource: string): Api {
   return {
@@ -272,7 +273,7 @@ export const layer = Layer.effect(
       log.info("full sync", { sessionID })
       const info = yield* session.get(sessionID)
       const diffs = yield* session.diff(sessionID)
-      const messages = yield* Effect.sync(() => Array.from(MessageV2.stream(sessionID)))
+      const messages = yield* MessageV2.stream(sessionID)
       const models = yield* Effect.forEach(
         Array.from(
           new Map(
@@ -315,14 +316,15 @@ export const layer = Layer.effect(
         Effect.flatMap(HttpClientResponse.schemaBodyJson(ShareSchema)),
       )
       yield* db((db) =>
-        db
-          .insert(SessionShareTable)
-          .values({ session_id: sessionID, id: result.id, secret: result.secret, url: result.url })
-          .onConflictDoUpdate({
+        upsert(
+          db,
+          SessionShareTable,
+          { session_id: sessionID, id: result.id, secret: result.secret, url: result.url },
+          {
             target: SessionShareTable.session_id,
             set: { id: result.id, secret: result.secret, url: result.url },
-          })
-          .run(),
+          },
+        ).run(),
       )
       const s = yield* InstanceState.get(state)
       s.shared.set(sessionID, result)

@@ -15,8 +15,16 @@ import { InstallationChannel } from "@opencode-ai/core/installation/version"
 import { InstanceState } from "@/effect/instance-state"
 import { iife } from "@/util/iife"
 import { init } from "#db"
+import type { MySql2Database } from "drizzle-orm/mysql2"
+
+// Internal type for MySQL — not exposed in public TxOrDb to keep downstream code simple
+type AnyDb = SQLiteBunDatabase | MySql2Database
 
 declare const OPENCODE_MIGRATIONS: { sql: string; timestamp: number; name: string }[] | undefined
+
+export type Backend = "sqlite" | "mysql"
+
+export const backend: Backend = process.env.OPENCODE_STORAGE_MYSQL_URL ? "mysql" : "sqlite"
 
 export const NotFoundError = NamedError.create(
   "NotFoundError",
@@ -89,6 +97,8 @@ function migrations(dir: string): Journal {
 }
 
 export const Client = lazy(() => {
+  if (backend === "mysql") return undefined as unknown as SQLiteBunDatabase
+
   log.info("opening database", { path: Path })
 
   const db = init(Path)
@@ -121,24 +131,134 @@ export const Client = lazy(() => {
   return db
 })
 
-export function close() {
+let mysqlDb: MySql2Database | undefined
+
+export const MysqlClient = lazy(async () => {
+  const { MysqlDb } = await import("../ha/db/db.mysql")
+  const db = await MysqlDb.init({
+    url: process.env.OPENCODE_STORAGE_MYSQL_URL!,
+    readReplicaUrl: process.env.OPENCODE_STORAGE_READ_REPLICA_URL,
+  })
+  const { MysqlMigrate } = await import("../ha/db/migrate")
+  await MysqlMigrate.apply(db)
+  mysqlDb = db
+  return db
+})
+
+export async function close() {
+  if (backend === "mysql") {
+    const { MysqlDb } = await import("../ha/db/db.mysql")
+    await MysqlDb.close()
+    mysqlDb = undefined
+    MysqlClient.reset()
+    return
+  }
   if (!Client.loaded()) return
-  Client().$client.close()
+    ; (Client() as any).$client.close()
   Client.reset()
 }
 
 export type TxOrDb = Transaction | Client
 
+export function createDrizzleProxy(target: any): any {
+  if (!target || typeof target !== 'object') return target;
+
+  return new Proxy(target, {
+    get(target, prop, receiver) {
+      if (prop === 'get') {
+        return () => {
+          if (typeof target.then === 'function') {
+            const p = target.then((res: any) => (Array.isArray(res) ? res[0] : res));
+            try {
+              ctx.use().pendingQueries?.push(p);
+            } catch {}
+            return p;
+          }
+        };
+      }
+      if (prop === 'all') {
+        return () => {
+          if (typeof target.then === 'function') {
+            const p = target.then((res: any) => (Array.isArray(res) ? res : [res]));
+            try {
+              ctx.use().pendingQueries?.push(p);
+            } catch {}
+            return p;
+          }
+        };
+      }
+      if (prop === 'run') {
+        return () => {
+          if (typeof target.then === 'function') {
+            const p = target.then((res: any) => res);
+            try {
+              ctx.use().pendingQueries?.push(p);
+            } catch {}
+            return p;
+          }
+        };
+      }
+
+      const value = Reflect.get(target, prop, receiver);
+      if (typeof value === 'function') {
+        return function (...args: any[]) {
+          const result = value.apply(target, args);
+          return createDrizzleProxy(result);
+        };
+      }
+      return value;
+    }
+  });
+}
+
 const ctx = LocalContext.create<{
   tx: TxOrDb
   effects: (() => void | Promise<void>)[]
+  pendingQueries?: Promise<any>[]
+  sessionMessages?: any[]
 }>("database")
+
+export function getSessionMessages(): any[] | undefined {
+  try {
+    return ctx.use().sessionMessages
+  } catch {
+    return undefined
+  }
+}
+
+export function setSessionMessages(messages: any[]) {
+  try {
+    ctx.use().sessionMessages = messages
+  } catch {}
+}
 
 export function use<T>(callback: (trx: TxOrDb) => T): T {
   try {
     return callback(ctx.use().tx)
   } catch (err) {
     if (err instanceof LocalContext.NotFound) {
+      if (backend === "mysql") {
+        if (!mysqlDb) throw new Error("MySQL client not initialized. Await MysqlClient() before calling use().")
+        const effects: (() => void | Promise<void>)[] = []
+        const pendingQueries: Promise<any>[] = []
+        const proxiedDb = createDrizzleProxy(mysqlDb)
+        const result = ctx.provide({ effects, tx: proxiedDb as unknown as TxOrDb, pendingQueries }, () => callback(proxiedDb as unknown as TxOrDb))
+
+        if (result instanceof Promise) {
+          return result.then(async (val) => {
+            while (pendingQueries.length > 0) {
+              const queries = [...pendingQueries]
+              pendingQueries.length = 0
+              await Promise.all(queries)
+            }
+            for (const effect of effects) await effect()
+            return val
+          }) as unknown as T
+        }
+
+        for (const effect of effects) effect()
+        return result
+      }
       const effects: (() => void | Promise<void>)[] = []
       const result = ctx.provide({ effects, tx: Client() }, () => callback(Client()))
       for (const effect of effects) effect()
@@ -160,23 +280,46 @@ export function effect(fn: () => any | Promise<any>) {
 type NotPromise<T> = T extends Promise<any> ? never : T
 
 export function transaction<T>(
-  callback: (tx: TxOrDb) => NotPromise<T>,
+  callback: (tx: TxOrDb) => T | Promise<T>,
   options?: {
     behavior?: "deferred" | "immediate" | "exclusive"
   },
-): NotPromise<T> {
+): T | Promise<T> {
+  // Nested transaction detection: reuse existing context
   try {
     return callback(ctx.use().tx)
   } catch (err) {
-    if (err instanceof LocalContext.NotFound) {
-      const effects: (() => void | Promise<void>)[] = []
-      const txCallback = InstanceState.bind((tx: TxOrDb) => ctx.provide({ tx, effects }, () => callback(tx)))
-      const result = Client().transaction(txCallback, { behavior: options?.behavior })
-      for (const effect of effects) effect()
-      return result as NotPromise<T>
-    }
-    throw err
+    if (!(err instanceof LocalContext.NotFound)) throw err
   }
+
+  if (backend === "mysql") {
+    if (!mysqlDb) throw new Error("MySQL client not initialized. Await MysqlClient() before calling use().")
+    const effects: (() => void | Promise<void>)[] = []
+    const pendingQueries: Promise<any>[] = []
+    const db = mysqlDb
+    const result = db.transaction(async (tx) => {
+      const proxiedTx = createDrizzleProxy(tx)
+      const res = ctx.provide({ tx: proxiedTx as unknown as TxOrDb, effects, pendingQueries }, () => callback(proxiedTx as unknown as TxOrDb))
+      
+      while (pendingQueries.length > 0) {
+        const queries = [...pendingQueries]
+        pendingQueries.length = 0
+        await Promise.all(queries)
+      }
+      
+      return res
+    }).then(async (value) => {
+      for (const effect of effects) await effect()
+      return value
+    })
+    return result
+  }
+
+  const effects: (() => void | Promise<void>)[] = []
+  const txCallback = InstanceState.bind((tx: TxOrDb) => ctx.provide({ tx, effects }, () => callback(tx)))
+  const result = Client().transaction(txCallback as any, { behavior: options?.behavior }) as T | Promise<T>
+  for (const effect of effects) effect()
+  return result
 }
 
 export * as Database from "./db"

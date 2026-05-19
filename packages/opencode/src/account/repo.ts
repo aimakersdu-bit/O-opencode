@@ -2,6 +2,7 @@ import { eq } from "drizzle-orm"
 import { Effect, Layer, Option, Schema, Context } from "effect"
 
 import { Database } from "@/storage/db"
+import { upsert } from "@/storage/upsert"
 import { AccountStateTable, AccountTable } from "./account.sql"
 import { AccessToken, AccountID, AccountRepoError, Info, OrgID, RefreshToken } from "./schema"
 import { normalizeServerUrl } from "./url"
@@ -44,35 +45,36 @@ export const layer: Layer.Layer<Service> = Layer.effect(
     const decode = Schema.decodeUnknownSync(Info)
 
     const query = <A>(f: DbTransactionCallback<A>) =>
-      Effect.try({
-        try: () => Database.use(f),
+      Effect.tryPromise({
+        try: async () => await Database.use(f),
         catch: (cause) => new AccountRepoError({ message: "Database operation failed", cause }),
       })
 
     const tx = <A>(f: DbTransactionCallback<A>) =>
-      Effect.try({
-        try: () => Database.transaction(f),
+      Effect.tryPromise({
+        try: async () => await Database.transaction(f),
         catch: (cause) => new AccountRepoError({ message: "Database operation failed", cause }),
       })
 
-    const current = (db: DbClient) => {
-      const state = db.select().from(AccountStateTable).where(eq(AccountStateTable.id, ACCOUNT_STATE_ID)).get()
+    const current = async (db: DbClient) => {
+      const state = await db.select().from(AccountStateTable).where(eq(AccountStateTable.id, ACCOUNT_STATE_ID)).get()
       if (!state?.active_account_id) return
-      const account = db.select().from(AccountTable).where(eq(AccountTable.id, state.active_account_id)).get()
+      const account = await db.select().from(AccountTable).where(eq(AccountTable.id, state.active_account_id)).get()
       if (!account) return
       return { ...account, active_org_id: state.active_org_id ?? null }
     }
 
-    const state = (db: DbClient, accountID: AccountID, orgID: Option.Option<OrgID>) => {
+    const state = async (db: DbClient, accountID: AccountID, orgID: Option.Option<OrgID>) => {
       const id = Option.getOrNull(orgID)
-      return db
-        .insert(AccountStateTable)
-        .values({ id: ACCOUNT_STATE_ID, active_account_id: accountID, active_org_id: id })
-        .onConflictDoUpdate({
+      await upsert(
+        db,
+        AccountStateTable,
+        { id: ACCOUNT_STATE_ID, active_account_id: accountID, active_org_id: id },
+        {
           target: AccountStateTable.id,
           set: { active_account_id: accountID, active_org_id: id },
-        })
-        .run()
+        },
+      ).run()
     }
 
     const active = Effect.fn("AccountRepo.active")(() =>
@@ -80,22 +82,19 @@ export const layer: Layer.Layer<Service> = Layer.effect(
     )
 
     const list = Effect.fn("AccountRepo.list")(() =>
-      query((db) =>
-        db
-          .select()
-          .from(AccountTable)
-          .all()
-          .map((row: AccountRow) => decode({ ...row, active_org_id: null })),
-      ),
+      query(async (db) => {
+        const rows = await db.select().from(AccountTable).all()
+        return rows.map((row: AccountRow) => decode({ ...row, active_org_id: null }))
+      }),
     )
 
     const remove = Effect.fn("AccountRepo.remove")((accountID: AccountID) =>
-      tx((db) => {
-        db.update(AccountStateTable)
+      tx(async (db) => {
+        await db.update(AccountStateTable)
           .set({ active_account_id: null, active_org_id: null })
           .where(eq(AccountStateTable.active_account_id, accountID))
           .run()
-        db.delete(AccountTable).where(eq(AccountTable.id, accountID)).run()
+        await db.delete(AccountTable).where(eq(AccountTable.id, accountID)).run()
       }).pipe(Effect.asVoid),
     )
 
@@ -104,14 +103,14 @@ export const layer: Layer.Layer<Service> = Layer.effect(
     )
 
     const getRow = Effect.fn("AccountRepo.getRow")((accountID: AccountID) =>
-      query((db) => db.select().from(AccountTable).where(eq(AccountTable.id, accountID)).get()).pipe(
+      query(async (db) => await db.select().from(AccountTable).where(eq(AccountTable.id, accountID)).get()).pipe(
         Effect.map(Option.fromNullishOr),
       ),
     )
 
     const persistToken = Effect.fn("AccountRepo.persistToken")((input) =>
-      query((db) =>
-        db
+      query(async (db) => {
+        await db
           .update(AccountTable)
           .set({
             access_token: input.accessToken,
@@ -119,24 +118,26 @@ export const layer: Layer.Layer<Service> = Layer.effect(
             token_expiry: Option.getOrNull(input.expiry),
           })
           .where(eq(AccountTable.id, input.accountID))
-          .run(),
-      ).pipe(Effect.asVoid),
+          .run()
+      }).pipe(Effect.asVoid),
     )
 
     const persistAccount = Effect.fn("AccountRepo.persistAccount")((input) =>
-      tx((db) => {
+      tx(async (db) => {
         const url = normalizeServerUrl(input.url)
 
-        db.insert(AccountTable)
-          .values({
+        await upsert(
+          db,
+          AccountTable,
+          {
             id: input.id,
             email: input.email,
             url,
             access_token: input.accessToken,
             refresh_token: input.refreshToken,
             token_expiry: input.expiry,
-          })
-          .onConflictDoUpdate({
+          },
+          {
             target: AccountTable.id,
             set: {
               email: input.email,
@@ -145,9 +146,9 @@ export const layer: Layer.Layer<Service> = Layer.effect(
               refresh_token: input.refreshToken,
               token_expiry: input.expiry,
             },
-          })
-          .run()
-        void state(db, input.id, input.orgID)
+          },
+        ).run()
+        await state(db, input.id, input.orgID)
       }).pipe(Effect.asVoid),
     )
 

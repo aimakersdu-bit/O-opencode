@@ -50,6 +50,7 @@ export namespace GracefulShutdown {
 
     if (disconnectResult === "ok") {
       process.exit(0)
+      return
     }
     process.exit(1)
   }

@@ -8,6 +8,8 @@ import { SessionTable, MessageTable, PartTable } from "./session.sql"
 import { WorkspaceTable } from "@/control-plane/workspace.sql"
 import { Log } from "@opencode-ai/core/util/log"
 import nextProjectors from "./projectors-next"
+import { Database } from "@/storage/db"
+import { upsert } from "@/storage/upsert"
 
 const log = Log.create({ service: "session.projector" })
 
@@ -78,6 +80,13 @@ export default [
 
   SyncEvent.project(Session.Event.Updated, (db, data) => {
     const info = data.info
+    if (Database.backend === "mysql") {
+      db.update(SessionTable)
+        .set(toPartialRow(info as Session.Patch))
+        .where(eq(SessionTable.id, data.sessionID))
+        .run()
+      return
+    }
     const row = db
       .update(SessionTable)
       .set(toPartialRow(info as Session.Patch))
@@ -96,15 +105,17 @@ export default [
     const { id, sessionID, ...rest } = data.info
 
     try {
-      db.insert(MessageTable)
-        .values({
+      upsert(
+        db,
+        MessageTable,
+        {
           id,
           session_id: sessionID,
           time_created,
           data: rest,
-        })
-        .onConflictDoUpdate({ target: MessageTable.id, set: { data: rest } })
-        .run()
+        },
+        { target: MessageTable.id, set: { data: rest } },
+      ).run()
     } catch (err) {
       if (!foreign(err)) throw err
       log.warn("ignored late message update", { messageID: id, sessionID })
@@ -127,16 +138,18 @@ export default [
     const { id, messageID, sessionID, ...rest } = data.part
 
     try {
-      db.insert(PartTable)
-        .values({
+      upsert(
+        db,
+        PartTable,
+        {
           id,
           message_id: messageID,
           session_id: sessionID,
           time_created: data.time,
           data: rest,
-        })
-        .onConflictDoUpdate({ target: PartTable.id, set: { data: rest } })
-        .run()
+        },
+        { target: PartTable.id, set: { data: rest } },
+      ).run()
     } catch (err) {
       if (!foreign(err)) throw err
       log.warn("ignored late part update", { partID: id, messageID, sessionID })

@@ -1288,7 +1288,7 @@ unix(
             yield* Effect.promise(async () => {
               const start = Date.now()
               while (Date.now() - start < 5000) {
-                const msgs = await MessageV2.filterCompacted(MessageV2.stream(chat.id))
+                const msgs = MessageV2.filterCompacted(await Effect.runPromise(MessageV2.stream(chat.id)))
                 const taskMsg = msgs.find((item) => item.info.role === "assistant")
                 const tool = taskMsg ? toolPart(taskMsg.parts) : undefined
                 if (tool?.state.status === "running" && tool.state.metadata?.output.includes("first")) return
@@ -1775,7 +1775,7 @@ it.live("keeps stored part order stable when file resolution is async", () =>
 
         if (msg.info.role !== "user") throw new Error("expected user message")
 
-        const stored = MessageV2.get({
+        const stored = yield* MessageV2.get({
           sessionID: session.id,
           messageID: msg.info.id,
         })
@@ -1817,7 +1817,7 @@ it.live("handles filenames with # character", () =>
           parts,
           noReply: true,
         })
-        const stored = MessageV2.get({ sessionID: session.id, messageID: message.info.id })
+        const stored = yield* MessageV2.get({ sessionID: session.id, messageID: message.info.id })
         const textParts = stored.parts.filter((part) => part.type === "text")
         const hasContent = textParts.some((part) => part.text.includes("special content"))
         expect(hasContent).toBe(true)

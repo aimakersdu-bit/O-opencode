@@ -447,7 +447,7 @@ export interface Interface {
   readonly clearRevert: (sessionID: SessionID) => Effect.Effect<void>
   readonly setSummary: (input: { sessionID: SessionID; summary: Info["summary"] }) => Effect.Effect<void>
   readonly diff: (sessionID: SessionID) => Effect.Effect<Snapshot.FileDiff[]>
-  readonly messages: (input: { sessionID: SessionID; limit?: number }) => Effect.Effect<MessageV2.WithParts[]>
+  readonly messages: (input: { sessionID: SessionID; limit?: number }) => Effect.Effect<MessageV2.WithParts[], NotFound>
   readonly children: (parentID: SessionID) => Effect.Effect<Info[]>
   readonly remove: (sessionID: SessionID) => Effect.Effect<void, NotFound>
   readonly updateMessage: <T extends MessageV2.Info>(msg: T) => Effect.Effect<T>
@@ -470,7 +470,7 @@ export interface Interface {
   readonly findMessage: (
     sessionID: SessionID,
     predicate: (msg: MessageV2.WithParts) => boolean,
-  ) => Effect.Effect<Option.Option<MessageV2.WithParts>>
+  ) => Effect.Effect<Option.Option<MessageV2.WithParts>, NotFound>
 }
 
 export class Service extends Context.Service<Service, Interface>()("@opencode/Session") {}
@@ -478,7 +478,7 @@ export class Service extends Context.Service<Service, Interface>()("@opencode/Se
 export type Patch = Types.DeepMutable<SyncEvent.Event<typeof Event.Updated>["data"]["info"]>
 
 const db = <T>(fn: (d: Parameters<typeof Database.use>[0] extends (trx: infer D) => any ? D : never) => T) =>
-  Effect.sync(() => Database.use(fn))
+  Effect.promise(async () => await Database.use(fn))
 
 export const layer: Layer.Layer<Service, never, Bus.Service | Storage.Service | SyncEvent.Service> = Layer.effect(
   Service,
@@ -519,7 +519,7 @@ export const layer: Layer.Layer<Service, never, Bus.Service | Storage.Service | 
       }
       log.info("created", result)
 
-      yield* sync.run(Event.Created, { sessionID: result.id, info: result })
+      yield* sync.run(Event.Created, { sessionID: result.id, info: result }).pipe(Effect.orDie)
 
       if (!Flag.OPENCODE_EXPERIMENTAL_WORKSPACES) {
         // This only exist for backwards compatibility. We should not be
@@ -541,7 +541,7 @@ export const layer: Layer.Layer<Service, never, Bus.Service | Storage.Service | 
 
     const list = Effect.fn("Session.list")(function* (input?: ListInput) {
       const ctx = yield* InstanceState.context
-      return Array.from(listByProject({ projectID: ctx.project.id, ...input }))
+      return yield* listByProject({ projectID: ctx.project.id, ...input })
     })
 
     const children = Effect.fn("Session.children")(function* (parentID: SessionID) {
@@ -572,8 +572,8 @@ export const layer: Layer.Layer<Service, never, Bus.Service | Storage.Service | 
           Effect.catchCause(() => Effect.succeed(false)),
         )
 
-        yield* sync.run(Event.Deleted, { sessionID, info: session }, { publish: hasInstance })
-        yield* sync.remove(sessionID)
+        yield* sync.run(Event.Deleted, { sessionID, info: session }, { publish: hasInstance }).pipe(Effect.orDie)
+        yield* sync.remove(sessionID).pipe(Effect.orDie)
       } catch (e) {
         log.error(e)
       }
@@ -581,7 +581,7 @@ export const layer: Layer.Layer<Service, never, Bus.Service | Storage.Service | 
 
     const updateMessage = <T extends MessageV2.Info>(msg: T): Effect.Effect<T> =>
       Effect.gen(function* () {
-        yield* sync.run(MessageV2.Event.Updated, { sessionID: msg.sessionID, info: msg })
+        yield* sync.run(MessageV2.Event.Updated, { sessionID: msg.sessionID, info: msg }).pipe(Effect.orDie)
         return msg
       }).pipe(Effect.withSpan("Session.updateMessage"))
 
@@ -591,7 +591,7 @@ export const layer: Layer.Layer<Service, never, Bus.Service | Storage.Service | 
           sessionID: part.sessionID,
           part: structuredClone(part),
           time: Date.now(),
-        })
+        }).pipe(Effect.orDie)
         return part
       }).pipe(Effect.withSpan("Session.updatePart"))
 
@@ -682,7 +682,7 @@ export const layer: Layer.Layer<Service, never, Bus.Service | Storage.Service | 
       return session
     })
 
-    const patch = (sessionID: SessionID, info: Patch) => sync.run(Event.Updated, { sessionID, info })
+    const patch = (sessionID: SessionID, info: Patch) => sync.run(Event.Updated, { sessionID, info }).pipe(Effect.orDie)
 
     const touch = Effect.fn("Session.touch")(function* (sessionID: SessionID) {
       yield* patch(sessionID, { time: { updated: Date.now() } })
@@ -730,9 +730,9 @@ export const layer: Layer.Layer<Service, never, Bus.Service | Storage.Service | 
 
     const messages = Effect.fn("Session.messages")(function* (input: { sessionID: SessionID; limit?: number }) {
       if (input.limit) {
-        return MessageV2.page({ sessionID: input.sessionID, limit: input.limit }).items
+        return (yield* MessageV2.page({ sessionID: input.sessionID, limit: input.limit })).items
       }
-      return Array.from(MessageV2.stream(input.sessionID)).reverse()
+      return (yield* MessageV2.stream(input.sessionID)).reverse()
     })
 
     const removeMessage = Effect.fn("Session.removeMessage")(function* (input: {
@@ -742,7 +742,7 @@ export const layer: Layer.Layer<Service, never, Bus.Service | Storage.Service | 
       yield* sync.run(MessageV2.Event.Removed, {
         sessionID: input.sessionID,
         messageID: input.messageID,
-      })
+      }).pipe(Effect.orDie)
       return input.messageID
     })
 
@@ -755,7 +755,7 @@ export const layer: Layer.Layer<Service, never, Bus.Service | Storage.Service | 
         sessionID: input.sessionID,
         messageID: input.messageID,
         partID: input.partID,
-      })
+      }).pipe(Effect.orDie)
       return input.partID
     })
 
@@ -774,7 +774,7 @@ export const layer: Layer.Layer<Service, never, Bus.Service | Storage.Service | 
       sessionID: SessionID,
       predicate: (msg: MessageV2.WithParts) => boolean,
     ) {
-      for (const item of MessageV2.stream(sessionID)) {
+      for (const item of yield* MessageV2.stream(sessionID)) {
         if (predicate(item)) return Option.some(item)
       }
       return Option.none<MessageV2.WithParts>()
@@ -813,58 +813,59 @@ export const defaultLayer = layer.pipe(
   Layer.provide(SyncEvent.defaultLayer),
 )
 
-function* listByProject(
+function listByProject(
   input: ListInput & {
     projectID: ProjectID
   },
 ) {
-  const conditions = [eq(SessionTable.project_id, input.projectID)]
+  return Effect.gen(function* () {
+    const conditions = [eq(SessionTable.project_id, input.projectID)]
 
-  if (input.workspaceID) {
-    conditions.push(eq(SessionTable.workspace_id, input.workspaceID))
-  }
-  if (input.path !== undefined) {
-    if (input.path) {
-      const conds = [eq(SessionTable.path, input.path), like(SessionTable.path, `${input.path}/%`)]
-
-      conditions.push(
-        input.directory
-          ? or(...conds, and(isNull(SessionTable.path), eq(SessionTable.directory, input.directory))!)!
-          : or(...conds)!,
-      )
+    if (input.workspaceID) {
+      conditions.push(eq(SessionTable.workspace_id, input.workspaceID))
     }
-  } else if (input.scope !== "project" && !Flag.OPENCODE_EXPERIMENTAL_WORKSPACES) {
-    if (input.directory) {
-      conditions.push(eq(SessionTable.directory, input.directory))
+    if (input.path !== undefined) {
+      if (input.path) {
+        const conds = [eq(SessionTable.path, input.path), like(SessionTable.path, `${input.path}/%`)]
+
+        conditions.push(
+          input.directory
+            ? or(...conds, and(isNull(SessionTable.path), eq(SessionTable.directory, input.directory))!)!
+            : or(...conds)!,
+        )
+      }
+    } else if (input.scope !== "project" && !Flag.OPENCODE_EXPERIMENTAL_WORKSPACES) {
+      if (input.directory) {
+        conditions.push(eq(SessionTable.directory, input.directory))
+      }
     }
-  }
-  if (input.roots) {
-    conditions.push(isNull(SessionTable.parent_id))
-  }
-  if (input.start) {
-    conditions.push(gte(SessionTable.time_updated, input.start))
-  }
-  if (input.search) {
-    conditions.push(like(SessionTable.title, `%${input.search}%`))
-  }
+    if (input.roots) {
+      conditions.push(isNull(SessionTable.parent_id))
+    }
+    if (input.start) {
+      conditions.push(gte(SessionTable.time_updated, input.start))
+    }
+    if (input.search) {
+      conditions.push(like(SessionTable.title, `%${input.search}%`))
+    }
 
-  const limit = input.limit ?? 100
+    const limit = input.limit ?? 100
 
-  const rows = Database.use((db) =>
-    db
-      .select()
-      .from(SessionTable)
-      .where(and(...conditions))
-      .orderBy(desc(SessionTable.time_updated))
-      .limit(limit)
-      .all(),
-  )
-  for (const row of rows) {
-    yield fromRow(row)
-  }
+    const rows = yield* db((db) =>
+      db
+        .select()
+        .from(SessionTable)
+        .where(and(...conditions))
+        .orderBy(desc(SessionTable.time_updated))
+        .limit(limit)
+        .all(),
+    )
+    
+    return rows.map(fromRow)
+  })
 }
 
-export function* listGlobal(input?: {
+export function listGlobal(input?: {
   directory?: string
   roots?: boolean
   start?: number
@@ -873,64 +874,66 @@ export function* listGlobal(input?: {
   limit?: number
   archived?: boolean
 }) {
-  const conditions: SQL[] = []
+  return Effect.gen(function* () {
+    const conditions: SQL[] = []
 
-  if (input?.directory) {
-    conditions.push(eq(SessionTable.directory, input.directory))
-  }
-  if (input?.roots) {
-    conditions.push(isNull(SessionTable.parent_id))
-  }
-  if (input?.start) {
-    conditions.push(gte(SessionTable.time_updated, input.start))
-  }
-  if (input?.cursor) {
-    conditions.push(lt(SessionTable.time_updated, input.cursor))
-  }
-  if (input?.search) {
-    conditions.push(like(SessionTable.title, `%${input.search}%`))
-  }
-  if (!input?.archived) {
-    conditions.push(isNull(SessionTable.time_archived))
-  }
-
-  const limit = input?.limit ?? 100
-
-  const rows = Database.use((db) => {
-    const query =
-      conditions.length > 0
-        ? db
-            .select()
-            .from(SessionTable)
-            .where(and(...conditions))
-        : db.select().from(SessionTable)
-    return query.orderBy(desc(SessionTable.time_updated), desc(SessionTable.id)).limit(limit).all()
-  })
-
-  const ids = [...new Set(rows.map((row) => row.project_id))]
-  const projects = new Map<string, ProjectInfo>()
-
-  if (ids.length > 0) {
-    const items = Database.use((db) =>
-      db
-        .select({ id: ProjectTable.id, name: ProjectTable.name, worktree: ProjectTable.worktree })
-        .from(ProjectTable)
-        .where(inArray(ProjectTable.id, ids))
-        .all(),
-    )
-    for (const item of items) {
-      projects.set(item.id, {
-        id: item.id,
-        name: item.name ?? undefined,
-        worktree: item.worktree,
-      })
+    if (input?.directory) {
+      conditions.push(eq(SessionTable.directory, input.directory))
     }
-  }
+    if (input?.roots) {
+      conditions.push(isNull(SessionTable.parent_id))
+    }
+    if (input?.start) {
+      conditions.push(gte(SessionTable.time_updated, input.start))
+    }
+    if (input?.cursor) {
+      conditions.push(lt(SessionTable.time_updated, input.cursor))
+    }
+    if (input?.search) {
+      conditions.push(like(SessionTable.title, `%${input.search}%`))
+    }
+    if (!input?.archived) {
+      conditions.push(isNull(SessionTable.time_archived))
+    }
 
-  for (const row of rows) {
-    const project = projects.get(row.project_id) ?? null
-    yield { ...fromRow(row), project }
-  }
+    const limit = input?.limit ?? 100
+
+    const rows = yield* db((db) => {
+      const query =
+        conditions.length > 0
+          ? db
+              .select()
+              .from(SessionTable)
+              .where(and(...conditions))
+          : db.select().from(SessionTable)
+      return query.orderBy(desc(SessionTable.time_updated), desc(SessionTable.id)).limit(limit).all()
+    })
+
+    const ids = [...new Set(rows.map((row) => row.project_id))]
+    const projects = new Map<string, ProjectInfo>()
+
+    if (ids.length > 0) {
+      const items = yield* db((db) =>
+        db
+          .select({ id: ProjectTable.id, name: ProjectTable.name, worktree: ProjectTable.worktree })
+          .from(ProjectTable)
+          .where(inArray(ProjectTable.id, ids))
+          .all(),
+      )
+      for (const item of items) {
+        projects.set(item.id, {
+          id: item.id,
+          name: item.name ?? undefined,
+          worktree: item.worktree,
+        })
+      }
+    }
+
+    return rows.map((row) => {
+      const project = projects.get(row.project_id) ?? null
+      return { ...fromRow(row), project }
+    })
+  })
 }
 
 export * as Session from "./session"

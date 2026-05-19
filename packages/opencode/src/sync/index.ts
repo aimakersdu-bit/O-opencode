@@ -105,7 +105,7 @@ export const layer = Layer.effect(Service)(
             workspace: yield* InstanceState.workspaceID,
           }
         : undefined
-      process(def, event, { publish, context, ownerID: options?.ownerID })
+      yield* Effect.promise(() => Promise.resolve(process(def, event, { publish, context, ownerID: options?.ownerID })))
     })
 
     const replayAll: Interface["replayAll"] = Effect.fn("SyncEvent.replayAll")(function* (events, options) {
@@ -127,7 +127,11 @@ export const layer = Layer.effect(Service)(
       return source
     })
 
-    const run: Interface["run"] = Effect.fn("SyncEvent.run")(function* (def, data, options) {
+    const run: Interface["run"] = Effect.fn("SyncEvent.run")(function* <Def extends Definition>(
+      def: Def,
+      data: Event<Def>["data"],
+      options?: { publish?: boolean },
+    ) {
       const agg = (data as Record<string, string>)[def.aggregate]
       // This should never happen: we've enforced it via typescript in
       // the definition
@@ -151,18 +155,29 @@ export const layer = Layer.effect(Service)(
       // For memory backend this is redundant with SQLite IMMEDIATE but harmless.
       yield* Effect.promise(() =>
         HaSyncLock.withLock(agg, () => {
-          Database.transaction(
-            (tx) => {
+          return Database.transaction(
+            async (tx) => {
               const id = EventID.ascending()
-              const row = tx
-                .select({ seq: EventSequenceTable.seq })
-                .from(EventSequenceTable)
-                .where(eq(EventSequenceTable.aggregate_id, agg))
-                .get()
-              const seq = row?.seq != null ? row.seq + 1 : 0
+              
+              let seq = 0
+              if (Database.backend === "mysql") {
+                const rows = await tx
+                  .select({ seq: EventSequenceTable.seq })
+                  .from(EventSequenceTable)
+                  .where(eq(EventSequenceTable.aggregate_id, agg))
+                const row = rows[0]
+                seq = row?.seq != null ? row.seq + 1 : 0
+              } else {
+                const row = (tx as any)
+                  .select({ seq: EventSequenceTable.seq })
+                  .from(EventSequenceTable)
+                  .where(eq(EventSequenceTable.aggregate_id, agg))
+                  .get()
+                seq = row?.seq != null ? row.seq + 1 : 0
+              }
 
               const event = { id, seq, aggregateID: agg, data }
-              process(def, event, { publish, context })
+              await process(def, event, { publish, context })
             },
             {
               behavior: "immediate",
@@ -173,9 +188,11 @@ export const layer = Layer.effect(Service)(
     })
 
     const remove: Interface["remove"] = Effect.fn("SyncEvent.remove")(function* (aggregateID) {
-      Database.transaction((tx) => {
-        tx.delete(EventSequenceTable).where(eq(EventSequenceTable.aggregate_id, aggregateID)).run()
-        tx.delete(EventTable).where(eq(EventTable.aggregate_id, aggregateID)).run()
+      yield* Effect.promise(async () => {
+        await Database.transaction(async (tx) => {
+          await tx.delete(EventSequenceTable).where(eq(EventSequenceTable.aggregate_id, aggregateID))
+          await tx.delete(EventTable).where(eq(EventTable.aggregate_id, aggregateID))
+        })
       })
     })
 
@@ -283,11 +300,22 @@ function process<Def extends Definition>(
     throw new Error(`Projector not found for event: ${def.type}`)
   }
 
-  Database.transaction((tx) => {
+  return Database.transaction(async (tx) => {
+    if (Database.backend === "mysql" && def.aggregate === "sessionID") {
+      const { SessionMessageTable } = await import("../session/session.sql")
+      const { asc } = await import("drizzle-orm")
+      const rows = await tx
+        .select()
+        .from(SessionMessageTable)
+        .where(eq(SessionMessageTable.session_id, event.aggregateID as any))
+        .orderBy(asc(SessionMessageTable.id))
+      Database.setSessionMessages(rows)
+    }
+
     projector(tx, event.data, event)
 
     if (Flag.OPENCODE_EXPERIMENTAL_WORKSPACES) {
-      tx.insert(EventSequenceTable)
+      const insertSeq = tx.insert(EventSequenceTable)
         .values({
           aggregate_id: event.aggregateID,
           seq: event.seq,
@@ -297,8 +325,8 @@ function process<Def extends Definition>(
           target: EventSequenceTable.aggregate_id,
           set: { seq: event.seq },
         })
-        .run()
-      tx.insert(EventTable)
+      
+      const insertEvent = tx.insert(EventTable)
         .values({
           id: event.id,
           seq: event.seq,
@@ -306,7 +334,14 @@ function process<Def extends Definition>(
           type: versionedType(def.type, def.version),
           data: event.data as Record<string, unknown>,
         })
-        .run()
+
+      if (Database.backend === "mysql") {
+        await insertSeq
+        await insertEvent
+      } else {
+        ;(insertSeq as any).run();
+        ;(insertEvent as any).run();
+      }
     }
 
     Database.effect(() => {

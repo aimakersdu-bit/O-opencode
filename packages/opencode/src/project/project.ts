@@ -1,6 +1,7 @@
 import z from "zod"
 import { and } from "drizzle-orm"
 import { Database } from "@/storage/db"
+import { upsert } from "@/storage/upsert"
 import { eq } from "drizzle-orm"
 import { ProjectTable } from "./project.sql"
 import { SessionTable } from "../session/session.sql"
@@ -162,7 +163,7 @@ export const layer: Layer.Layer<
     )
 
     const db = <T>(fn: (d: Parameters<typeof Database.use>[0] extends (trx: infer D) => any ? D : never) => T) =>
-      Effect.sync(() => Database.use(fn))
+      Effect.promise(async () => await Database.use(fn))
 
     const emitUpdated = (data: Info) =>
       Effect.sync(() =>
@@ -309,9 +310,10 @@ export const layer: Layer.Layer<
       ).pipe(Effect.map((arr) => arr.filter((x): x is string => x !== undefined)))
 
       yield* db((d) =>
-        d
-          .insert(ProjectTable)
-          .values({
+        upsert(
+          d,
+          ProjectTable,
+          {
             id: result.id,
             worktree: result.worktree,
             vcs: result.vcs ?? null,
@@ -324,8 +326,8 @@ export const layer: Layer.Layer<
             time_initialized: result.time.initialized,
             sandboxes: result.sandboxes,
             commands: result.commands,
-          })
-          .onConflictDoUpdate({
+          },
+          {
             target: ProjectTable.id,
             set: {
               worktree: result.worktree,
@@ -339,8 +341,8 @@ export const layer: Layer.Layer<
               sandboxes: result.sandboxes,
               commands: result.commands,
             },
-          })
-          .run(),
+          },
+        ).run(),
       )
 
       if (data.id !== ProjectID.global) {

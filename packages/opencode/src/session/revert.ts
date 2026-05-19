@@ -42,7 +42,7 @@ export const layer = Layer.effect(
 
     const revert = Effect.fn("SessionRevert.revert")(function* (input: RevertInput) {
       yield* state.assertNotBusy(input.sessionID)
-      const all = yield* sessions.messages({ sessionID: input.sessionID })
+      const all = yield* sessions.messages({ sessionID: input.sessionID }).pipe(Effect.orDie)
       let lastUser: MessageV2.User | undefined
       const session = yield* sessions.get(input.sessionID).pipe(Effect.orDie)
 
@@ -105,7 +105,7 @@ export const layer = Layer.effect(
     const cleanup = Effect.fn("SessionRevert.cleanup")(function* (session: Session.Info) {
       if (!session.revert) return
       const sessionID = session.id
-      const msgs = yield* sessions.messages({ sessionID })
+      const msgs = yield* sessions.messages({ sessionID }).pipe(Effect.orDie)
       const messageID = session.revert.messageID
       const remove = [] as MessageV2.WithParts[]
       let target: MessageV2.WithParts | undefined
@@ -125,7 +125,7 @@ export const layer = Layer.effect(
         yield* sync.run(MessageV2.Event.Removed, {
           sessionID,
           messageID: msg.info.id,
-        })
+        }).pipe(Effect.orDie)
       }
       if (session.revert.partID && target) {
         const partID = session.revert.partID
@@ -138,7 +138,7 @@ export const layer = Layer.effect(
               sessionID,
               messageID: target.info.id,
               partID: part.id,
-            })
+            }).pipe(Effect.orDie)
           }
         }
       }

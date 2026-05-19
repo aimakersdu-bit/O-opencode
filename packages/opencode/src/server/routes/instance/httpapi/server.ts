@@ -180,7 +180,8 @@ const uiRoute = HttpRouter.use((router) =>
 
 export function createRoutes(corsOptions?: CorsOptions) {
   // [HA-START]
-  return Layer.mergeAll(rootApiRoutes, eventApiRoutes, instanceRoutes, docRoute, haHealthRoutes, uiRoute).pipe(
+  const haRoutes = haHealthRoutes.pipe(Layer.provide(authOnlyRouterLayer))
+  return Layer.mergeAll(rootApiRoutes, eventApiRoutes, instanceRoutes, docRoute, haRoutes, uiRoute).pipe(
   // [HA-END]
     Layer.provide([
       errorLayer,

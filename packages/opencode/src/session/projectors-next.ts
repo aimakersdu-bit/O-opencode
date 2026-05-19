@@ -1,5 +1,5 @@
 import { and, desc, eq } from "@/storage/db"
-import type { Database } from "@/storage/db"
+import { Database } from "@/storage/db"
 import { SessionMessage } from "@/v2/session-message"
 import { SessionMessageUpdater } from "@/v2/session-message-updater"
 import { SessionEvent } from "@/v2/session-event"
@@ -28,6 +28,13 @@ function encodeMessageData(value: unknown): SessionMessageData {
 function sqlite(db: Database.TxOrDb, sessionID: SessionID): SessionMessageUpdater.Adapter<void> {
   return {
     getCurrentAssistant() {
+      const messages = Database.getSessionMessages()
+      if (messages) {
+        return messages
+          .filter((row) => row.type === "assistant")
+          .map((row) => decodeMessage({ ...row.data, id: row.id, type: row.type }))
+          .find((message): message is SessionMessage.Assistant => message.type === "assistant" && !message.time.completed)
+      }
       return db
         .select()
         .from(SessionMessageTable)
@@ -38,6 +45,13 @@ function sqlite(db: Database.TxOrDb, sessionID: SessionID): SessionMessageUpdate
         .find((message): message is SessionMessage.Assistant => message.type === "assistant" && !message.time.completed)
     },
     getCurrentCompaction() {
+      const messages = Database.getSessionMessages()
+      if (messages) {
+        return messages
+          .filter((row) => row.type === "compaction")
+          .map((row) => decodeMessage({ ...row.data, id: row.id, type: row.type }))
+          .find((message): message is SessionMessage.Compaction => message.type === "compaction")
+      }
       return db
         .select()
         .from(SessionMessageTable)
@@ -48,6 +62,13 @@ function sqlite(db: Database.TxOrDb, sessionID: SessionID): SessionMessageUpdate
         .find((message): message is SessionMessage.Compaction => message.type === "compaction")
     },
     getCurrentShell(callID) {
+      const messages = Database.getSessionMessages()
+      if (messages) {
+        return messages
+          .filter((row) => row.type === "shell")
+          .map((row) => decodeMessage({ ...row.data, id: row.id, type: row.type }))
+          .find((message): message is SessionMessage.Shell => message.type === "shell" && message.callID === callID)
+      }
       return db
         .select()
         .from(SessionMessageTable)
@@ -59,6 +80,13 @@ function sqlite(db: Database.TxOrDb, sessionID: SessionID): SessionMessageUpdate
     },
     updateAssistant(assistant) {
       const { id, type, ...data } = assistant
+      const messages = Database.getSessionMessages()
+      if (messages) {
+        const row = messages.find((r) => r.id === id)
+        if (row) {
+          row.data = encodeMessageData(data)
+        }
+      }
       db.update(SessionMessageTable)
         .set({ data: encodeMessageData(data) })
         .where(
@@ -72,6 +100,13 @@ function sqlite(db: Database.TxOrDb, sessionID: SessionID): SessionMessageUpdate
     },
     updateCompaction(compaction) {
       const { id, type, ...data } = compaction
+      const messages = Database.getSessionMessages()
+      if (messages) {
+        const row = messages.find((r) => r.id === id)
+        if (row) {
+          row.data = encodeMessageData(data)
+        }
+      }
       db.update(SessionMessageTable)
         .set({ data: encodeMessageData(data) })
         .where(
@@ -85,6 +120,13 @@ function sqlite(db: Database.TxOrDb, sessionID: SessionID): SessionMessageUpdate
     },
     updateShell(shell) {
       const { id, type, ...data } = shell
+      const messages = Database.getSessionMessages()
+      if (messages) {
+        const row = messages.find((r) => r.id === id)
+        if (row) {
+          row.data = encodeMessageData(data)
+        }
+      }
       db.update(SessionMessageTable)
         .set({ data: encodeMessageData(data) })
         .where(
@@ -98,6 +140,16 @@ function sqlite(db: Database.TxOrDb, sessionID: SessionID): SessionMessageUpdate
     },
     appendMessage(message) {
       const { id, type, ...data } = message
+      const messages = Database.getSessionMessages()
+      if (messages) {
+        messages.push({
+          id,
+          session_id: sessionID,
+          type,
+          time_created: DateTime.toEpochMillis(message.time.created),
+          data: encodeMessageData(data),
+        })
+      }
       db.insert(SessionMessageTable)
         .values([
           {

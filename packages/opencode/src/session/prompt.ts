@@ -814,7 +814,7 @@ NOTE: At any point in time through this workflow you should feel free to ask the
                 timestamp: DateTime.makeUnsafe(started),
                 callID,
                 command: input.command,
-              })
+              }).pipe(Effect.orDie)
             }
             return { msg, part, cwd: ctx.directory }
           }).pipe(Effect.ensuring(markReady))
@@ -837,7 +837,7 @@ NOTE: At any point in time through this workflow you should feel free to ask the
                   timestamp: DateTime.makeUnsafe(completed),
                   callID: part.callID,
                   output,
-                })
+                }).pipe(Effect.orDie)
               }
               if (!msg.time.completed) {
                 msg.time.completed = completed
@@ -930,7 +930,7 @@ NOTE: At any point in time through this workflow you should feel free to ask the
           ...(current.model.variant && current.model.variant !== "default" ? { variant: current.model.variant } : {}),
         }
       }
-      const match = yield* sessions.findMessage(sessionID, (m) => m.info.role === "user" && !!m.info.model)
+      const match = yield* sessions.findMessage(sessionID, (m) => m.info.role === "user" && !!m.info.model).pipe(Effect.orDie)
       if (Option.isSome(match) && match.value.info.role === "user") return match.value.info.model
       return yield* provider.defaultModel()
     })
@@ -982,7 +982,7 @@ NOTE: At any point in time through this workflow you should feel free to ask the
           sessionID: input.sessionID,
           timestamp: DateTime.makeUnsafe(info.time.created),
           agent: info.agent,
-        })
+        }).pipe(Effect.orDie)
       }
       if (
         current?.model?.providerID !== info.model.providerID ||
@@ -997,7 +997,7 @@ NOTE: At any point in time through this workflow you should feel free to ask the
             providerID: Modelv2.ProviderID.make(info.model.providerID),
             variant: Modelv2.VariantID.make(info.model.variant ?? "default"),
           },
-        })
+        }).pipe(Effect.orDie)
       }
 
       yield* Effect.addFinalizer(() => instruction.clear(info.id))
@@ -1373,7 +1373,7 @@ NOTE: At any point in time through this workflow you should feel free to ask the
             files: nextPrompt.files,
             agents: nextPrompt.agents,
           },
-        })
+        }).pipe(Effect.orDie)
       }
       for (const text of nextPrompt.synthetic) {
         // TODO(v2): Temporary dual-write while migrating session messages to v2 events.
@@ -1382,7 +1382,7 @@ NOTE: At any point in time through this workflow you should feel free to ask the
             sessionID: input.sessionID,
             timestamp: DateTime.makeUnsafe(info.time.created),
             text,
-          })
+          }).pipe(Effect.orDie)
         }
       }
 
@@ -1411,9 +1411,9 @@ NOTE: At any point in time through this workflow you should feel free to ask the
     )
 
     const lastAssistant = Effect.fnUntraced(function* (sessionID: SessionID) {
-      const match = yield* sessions.findMessage(sessionID, (m) => m.info.role !== "user")
+      const match = yield* sessions.findMessage(sessionID, (m) => m.info.role !== "user").pipe(Effect.orDie)
       if (Option.isSome(match)) return match.value
-      const msgs = yield* sessions.messages({ sessionID, limit: 1 })
+      const msgs = yield* sessions.messages({ sessionID, limit: 1 }).pipe(Effect.orDie)
       if (msgs.length > 0) return msgs[0]
       throw new Error("Impossible")
     })
@@ -1430,7 +1430,7 @@ NOTE: At any point in time through this workflow you should feel free to ask the
           yield* status.set(sessionID, { type: "busy" })
           yield* slog.info("loop", { step })
 
-          let msgs = yield* MessageV2.filterCompactedEffect(sessionID)
+          let msgs = yield* MessageV2.filterCompactedEffect(sessionID).pipe(Effect.orDie)
 
           let lastUser: MessageV2.User | undefined
           let lastAssistant: MessageV2.Assistant | undefined
@@ -1627,7 +1627,7 @@ NOTE: At any point in time through this workflow you should feel free to ask the
               }
 
               // Check for unsubmitted skills before allowing the turn to end
-              const currentParts = MessageV2.parts(handle.message.id)
+              const currentParts = yield* MessageV2.parts(handle.message.id)
               const loadedSkills = new Set<string>()
               const submittedSkills = new Set<string>()
               for (const p of currentParts) {

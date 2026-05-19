@@ -1,3 +1,4 @@
+import * as Log from "@opencode-ai/core/util/log"
 import { HaConfig } from "../config"
 import { TransportFactory } from "../bus/transport-factory"
 import { BusBridge } from "../bus/bridge"
@@ -9,6 +10,8 @@ import { RateLimiter } from "./middleware/rate-limit"
 import { CorrelationId } from "./middleware/correlation"
 import { HaSyncLock } from "../sync/lock-wrapper"
 import { HaProviderWrapper } from "../provider/provider-wrapper"
+
+const log = Log.create({ service: "ha-setup" })
 
 export namespace HaServerSetup {
   export interface HaContext {
@@ -30,8 +33,11 @@ export namespace HaServerSetup {
    */
   export async function init(): Promise<HaContext> {
     if (context) return context
+    log.info("HA init starting")
     const config = HaConfig.load()
+    log.info("HA config loaded", { transport: config.bus.transport, lock: config.lock.backend, storage: config.storage.adapter, region: config.region })
     const transport = await TransportFactory.create(config)
+    log.info("HA transport created", { connected: transport.isConnected() })
     BusBridge.start(transport)
     const inflight = InflightTracker.create()
     await HaSyncLock.init()
@@ -43,6 +49,7 @@ export namespace HaServerSetup {
     )
 
     context = { inflight, transport, config }
+    log.info("HA init complete")
     return context
   }
 

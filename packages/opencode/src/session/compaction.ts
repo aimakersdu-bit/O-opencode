@@ -308,7 +308,10 @@ export const layer: Layer.Layer<
 
       const msgs = yield* session
         .messages({ sessionID: input.sessionID })
-        .pipe(Effect.catchIf(NotFoundError.isInstance, () => Effect.succeed(undefined)))
+        .pipe(
+          Effect.catchIf(NotFoundError.isInstance, () => Effect.succeed(undefined)),
+          Effect.orDie,
+        )
       if (!msgs) return
 
       let total = 0
@@ -565,7 +568,7 @@ export const layer: Layer.Layer<
       if (processor.message.error) return "stop"
       if (result === "continue") {
         const summary = summaryText(
-          (yield* session.messages({ sessionID: input.sessionID })).find((item) => item.info.id === msg.id) ?? {
+          (yield* session.messages({ sessionID: input.sessionID }).pipe(Effect.orDie)).find((item) => item.info.id === msg.id) ?? {
             info: msg,
             parts: [],
           },
@@ -576,7 +579,7 @@ export const layer: Layer.Layer<
             timestamp: DateTime.makeUnsafe(Date.now()),
             text: summary ?? "",
             include: selected.tail_start_id,
-          })
+          }).pipe(Effect.orDie)
         }
         yield* bus.publish(Event.Compacted, { sessionID: input.sessionID })
       }
@@ -611,7 +614,7 @@ export const layer: Layer.Layer<
           sessionID: input.sessionID,
           timestamp: DateTime.makeUnsafe(Date.now()),
           reason: input.auto ? "auto" : "manual",
-        })
+        }).pipe(Effect.orDie)
       }
     })
 

@@ -1,4 +1,4 @@
-import { Effect } from "effect"
+import { Effect, Layer } from "effect"
 import { HttpRouter, HttpServerResponse } from "effect/unstable/http"
 import { NodeIdentity } from "../../node/identity"
 import { HaServerSetup } from "./setup"
@@ -8,6 +8,7 @@ const startTime = Date.now()
 /** Effect route layer for /health and /ready endpoints (no auth required). */
 export const haHealthRoutes = HttpRouter.use((router) =>
   Effect.sync(() => {
+    console.log("[HA] Registering /health and /ready routes")
     router.add("GET", "/health", () =>
       Effect.sync(() =>
         HttpServerResponse.jsonUnsafe({

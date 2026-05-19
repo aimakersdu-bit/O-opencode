@@ -24,4 +24,14 @@ export namespace HaSyncLock {
       await handle.release()
     }
   }
+
+  export function withLockEffect<A, E, R>(aggregateID: string, effect: import("effect").Effect.Effect<A, E, R>): import("effect").Effect.Effect<A, E, R> {
+    const { Effect } = require("effect")
+    if (!backend) return effect
+    return Effect.acquireUseRelease(
+      Effect.promise(() => backend!.acquireWrite(aggregateID)),
+      () => effect,
+      (handle: any) => Effect.promise(() => handle.release())
+    )
+  }
 }

@@ -28,7 +28,7 @@ describe("Metrics", () => {
 
     beforeEach(() => {
       fetchMock = mock(() => Promise.resolve(new Response("ok", { status: 200 })))
-      globalThis.fetch = fetchMock as typeof fetch
+      globalThis.fetch = fetchMock as unknown as typeof fetch
     })
 
     afterEach(() => {
@@ -70,7 +70,7 @@ describe("Metrics", () => {
 
     test("buffers data when endpoint is unreachable", async () => {
       fetchMock = mock(() => Promise.reject(new Error("ECONNREFUSED")))
-      globalThis.fetch = fetchMock as typeof fetch
+      globalThis.fetch = fetchMock as unknown as typeof fetch
 
       const metrics = Metrics.create({ otelEndpoint: "http://otel:4318/v1/metrics" })
       metrics.record(makeRequest(), makeResponse(), 10)
@@ -79,7 +79,7 @@ describe("Metrics", () => {
 
       // Data should still be buffered — flush again with working endpoint
       fetchMock = mock(() => Promise.resolve(new Response("ok", { status: 200 })))
-      globalThis.fetch = fetchMock as typeof fetch
+      globalThis.fetch = fetchMock as unknown as typeof fetch
 
       await metrics.flush()
       metrics.dispose()
@@ -91,7 +91,7 @@ describe("Metrics", () => {
 
     test("buffers data when endpoint returns non-200", async () => {
       fetchMock = mock(() => Promise.resolve(new Response("error", { status: 503 })))
-      globalThis.fetch = fetchMock as typeof fetch
+      globalThis.fetch = fetchMock as unknown as typeof fetch
 
       const metrics = Metrics.create({ otelEndpoint: "http://otel:4318/v1/metrics" })
       metrics.record(makeRequest(), makeResponse(), 5)
@@ -100,7 +100,7 @@ describe("Metrics", () => {
 
       // Data should still be buffered
       fetchMock = mock(() => Promise.resolve(new Response("ok", { status: 200 })))
-      globalThis.fetch = fetchMock as typeof fetch
+      globalThis.fetch = fetchMock as unknown as typeof fetch
 
       await metrics.flush()
       metrics.dispose()
@@ -110,7 +110,7 @@ describe("Metrics", () => {
 
     test("evicts oldest entries when buffer exceeds 2048", async () => {
       fetchMock = mock(() => Promise.reject(new Error("ECONNREFUSED")))
-      globalThis.fetch = fetchMock as typeof fetch
+      globalThis.fetch = fetchMock as unknown as typeof fetch
 
       const metrics = Metrics.create({ otelEndpoint: "http://otel:4318/v1/metrics" })
 
@@ -121,7 +121,7 @@ describe("Metrics", () => {
 
       // Now flush with working endpoint
       fetchMock = mock(() => Promise.resolve(new Response("ok", { status: 200 })))
-      globalThis.fetch = fetchMock as typeof fetch
+      globalThis.fetch = fetchMock as unknown as typeof fetch
 
       await metrics.flush()
       metrics.dispose()

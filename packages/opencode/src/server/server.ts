@@ -1,6 +1,6 @@
 import * as Log from "@opencode-ai/core/util/log"
 import { ConfigProvider, Context, Effect, Exit, Layer, Scope } from "effect"
-import { HttpRouter, HttpServer } from "effect/unstable/http"
+import { HttpRouter, HttpServer, HttpServerRequest, HttpServerResponse } from "effect/unstable/http"
 import { OpenApi } from "effect/unstable/httpapi"
 import * as HttpApiServer from "#httpapi-server"
 import { MDNS } from "./mdns"
@@ -12,12 +12,15 @@ import { PublicApi } from "./routes/instance/httpapi/public"
 import type { CorsOptions } from "./cors"
 // [HA-START]
 import { HaServerSetup } from "../ha/server/setup"
+import { NodeIdentity } from "../node/identity"
 // [HA-END]
 
 // @ts-ignore This global is needed to prevent ai-sdk from logging warnings to stdout https://github.com/vercel/ai/blob/2dc67e0ef538307f21368db32d5a12345d98831b/packages/ai/src/logger/log-warnings.ts#L85
 globalThis.AI_SDK_LOG_WARNINGS = false
 
 initProjectors()
+
+const startTime = Date.now()
 
 const log = Log.create({ service: "server" })
 
@@ -72,21 +75,45 @@ export let url: URL
 export async function listen(opts: ListenOptions): Promise<Listener> {
   log.info("server backend", { "opencode.server.runtime": HttpApiServer.name })
 
-  const buildLayer = (port: number) =>
-    HttpRouter.serve(ExperimentalHttpApiServer.createRoutes(opts), {
-      middleware: disposeMiddleware,
+  const buildLayer = (port: number) => {
+    // [HA-START]
+    // Compose HA health middleware with dispose middleware so /health and /ready
+    // are intercepted before the router (which has a /* catch-all for the UI).
+    const haHealthMiddleware: typeof disposeMiddleware = (effect) =>
+      Effect.gen(function* () {
+        const request = yield* HttpServerRequest.HttpServerRequest
+        const url = new URL(request.url, "http://localhost")
+        if (url.pathname === "/health") {
+          return HttpServerResponse.jsonUnsafe({
+            status: "ok",
+            nodeId: NodeIdentity.nodeId(),
+            region: NodeIdentity.nodeRegion(),
+            uptime: Math.floor((Date.now() - startTime) / 1000),
+          })
+        }
+        if (url.pathname === "/ready") {
+          const ctx = HaServerSetup.current()
+          if (!ctx) return HttpServerResponse.jsonUnsafe({ status: "ready" })
+          if (!ctx.transport.isConnected())
+            return HttpServerResponse.jsonUnsafe({ status: "not_ready", reason: "transport disconnected" }, { status: 503 })
+          if (ctx.inflight.isDraining())
+            return HttpServerResponse.jsonUnsafe({ status: "not_ready", reason: "node is draining" }, { status: 503 })
+          return HttpServerResponse.jsonUnsafe({ status: "ready" })
+        }
+        return yield* effect
+      })
+    const combinedMiddleware: typeof disposeMiddleware = (effect) => haHealthMiddleware(disposeMiddleware(effect))
+    // [HA-END]
+    return HttpRouter.serve(ExperimentalHttpApiServer.createRoutes(opts), {
+      middleware: combinedMiddleware,
       disableLogger: true,
       disableListenLog: true,
     }).pipe(
       Layer.provideMerge(WebSocketTracker.layer),
       Layer.provideMerge(HttpApiServer.layer({ port, hostname: opts.hostname })),
-      // Install a fresh `ConfigProvider` per listener so `Config.string(...)`
-      // reads reflect the current `process.env`. Effect's default
-      // `ConfigProvider` snapshots `process.env` on first read and caches the
-      // result on a module-singleton Reference; without overriding it here,
-      // every later `Server.listen()` keeps observing that initial snapshot.
       Layer.provide(ConfigProvider.layer(ConfigProvider.fromEnv())),
     )
+  }
 
   const start = async (port: number) => {
     const scope = Scope.makeUnsafe()

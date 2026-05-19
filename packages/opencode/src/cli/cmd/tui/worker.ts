@@ -14,6 +14,7 @@ import { AppRuntime } from "@/effect/app-runtime"
 import { ensureProcessMetadata } from "@opencode-ai/core/util/opencode-process"
 import { Effect } from "effect"
 import { disposeAllInstancesAndEmitGlobalDisposed } from "@/server/global-lifecycle"
+import { Database } from "@/storage/db"
 
 ensureProcessMetadata("worker")
 
@@ -25,6 +26,12 @@ await Log.init({
     return "INFO"
   })(),
 })
+
+// [HA-START] MySQL 初始化
+if (Database.backend === "mysql") {
+  await Database.MysqlClient()
+}
+// [HA-END]
 
 Heap.start()
 
