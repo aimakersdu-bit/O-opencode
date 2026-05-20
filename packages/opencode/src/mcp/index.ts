@@ -26,7 +26,7 @@ import { BusEvent } from "../bus/bus-event"
 import { Bus } from "@/bus"
 import { TuiEvent } from "@/cli/cmd/tui/event"
 import open from "open"
-import { Effect, Exit, Layer, Option, Context, Schema, Stream } from "effect"
+import { Effect, Exit, Layer, Option, Context, Schema, Stream, Cause, Schedule, Duration } from "effect"
 import { EffectBridge } from "@/effect/bridge"
 import { InstanceState } from "@/effect/instance-state"
 import { ChildProcess, ChildProcessSpawner } from "effect/unstable/process"
@@ -281,6 +281,7 @@ export const layer = Layer.effect(
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
     const auth = yield* McpAuth.Service
     const bus = yield* Bus.Service
+    let reconnectFn: (name: string, mcp: ConfigMCP.Info) => Effect.Effect<Status, unknown>
 
     type Transport = StdioClientTransport | StreamableHTTPClientTransport | SSEClientTransport
 
@@ -582,6 +583,45 @@ export const layer = Layer.effect(
           }),
         )
 
+        const heartbeat = Effect.fnUntraced(function* () {
+          const currentClients = { ...s.clients }
+          for (const [name, client] of Object.entries(currentClients)) {
+            if (s.status[name]?.status !== "connected") continue
+
+            log.debug("mcp heartbeat check", { server: name })
+            const alive = yield* listTools(name, client, 5000).pipe(
+              Effect.map(() => true),
+              Effect.catch(() => Effect.succeed(false))
+            )
+
+            if (!alive) {
+              log.warn("mcp heartbeat failed, attempting auto-reconnection", { server: name })
+              s.status[name] = { status: "failed", error: "Heartbeat check failed" }
+
+              const mcpConfig = yield* getMcpConfig(name)
+              if (mcpConfig && mcpConfig.enabled !== false) {
+                log.info("reconnecting mcp server", { server: name })
+                yield* reconnectFn(name, mcpConfig).pipe(
+                  Effect.catch((err: any) => {
+                    log.error("mcp auto-reconnection failed", { server: name, error: err })
+                    return Effect.void
+                  })
+                )
+              }
+            }
+          }
+        })
+
+        yield* heartbeat().pipe(
+          Effect.catchCause((cause) => {
+            log.error("heartbeat loop failed", { cause: Cause.pretty(cause) })
+            return Effect.void
+          }),
+          Effect.repeat(Schedule.spaced(Duration.seconds(30))),
+          Effect.delay(Duration.seconds(30)),
+          Effect.forkScoped,
+        )
+
         return s
       }),
     )
@@ -642,6 +682,7 @@ export const layer = Layer.effect(
 
       return yield* storeClient(s, name, result.mcpClient, result.defs!, mcp.timeout)
     })
+    reconnectFn = (name, mcp) => createAndStore(name, mcp)
 
     const add = Effect.fn("MCP.add")(function* (name: string, mcp: ConfigMCP.Info) {
       yield* createAndStore(name, mcp)

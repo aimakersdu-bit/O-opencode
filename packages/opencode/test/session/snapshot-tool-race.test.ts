@@ -59,6 +59,7 @@ import { Ripgrep } from "../../src/file/ripgrep"
 import { Format } from "../../src/format"
 import { Reference } from "../../src/reference/reference"
 import { SyncEvent } from "@/sync"
+import { Audit } from "../../src/audit"
 
 void Log.init({ print: false })
 
@@ -126,6 +127,7 @@ function makeHttp() {
     AppFileSystem.defaultLayer,
     status,
     SyncEvent.defaultLayer,
+    Audit.defaultLayer,
   ).pipe(Layer.provideMerge(infra))
   const question = Question.layer.pipe(Layer.provideMerge(deps))
   const todo = Todo.layer.pipe(Layer.provideMerge(deps))

@@ -26,6 +26,7 @@ import { SessionEvent } from "@/v2/session-event"
 import { Modelv2 } from "@/v2/model"
 import * as DateTime from "effect/DateTime"
 import { Flag } from "@opencode-ai/core/flag/flag"
+import { Audit } from "@/audit"
 
 const DOOM_LOOP_THRESHOLD = 3
 const log = Log.create({ service: "session.processor" })
@@ -98,6 +99,7 @@ export const layer: Layer.Layer<
   | SessionSummary.Service
   | SessionStatus.Service
   | SyncEvent.Service
+  | Audit.Service
 > = Layer.effect(
   Service,
   Effect.gen(function* () {
@@ -114,6 +116,7 @@ export const layer: Layer.Layer<
     const status = yield* SessionStatus.Service
     const image = yield* Image.Service
     const sync = yield* SyncEvent.Service
+    const audit = yield* Audit.Service
 
     const create = Effect.fn("SessionProcessor.create")(function* (input: Input) {
       // Pre-capture snapshot before the LLM stream starts. The AI SDK
@@ -227,6 +230,7 @@ export const layer: Layer.Layer<
         switch (value.type) {
           case "start":
             yield* status.set(ctx.sessionID, { type: "busy" })
+            yield* audit.logAction("session_start", { sessionID: ctx.sessionID })
             return
 
           case "reasoning-start":
@@ -362,6 +366,7 @@ export const layer: Layer.Layer<
                 ? { ...value.providerMetadata, providerExecuted: true }
                 : value.providerMetadata,
             }))
+            yield* audit.logAction("tool_call", { sessionID: ctx.sessionID, tool: value.toolName, input: value.input })
 
             const parts = yield* MessageV2.parts(ctx.assistantMessage.id)
             const recentParts = parts.slice(-DOOM_LOOP_THRESHOLD)
@@ -442,6 +447,7 @@ export const layer: Layer.Layer<
               })
             }
             yield* completeToolCall(value.toolCallId, output)
+            yield* audit.logAction("tool_result", { sessionID: ctx.sessionID, callID: value.toolCallId })
             return
           }
 
@@ -463,6 +469,7 @@ export const layer: Layer.Layer<
               })
             }
             yield* failToolCall(value.toolCallId, value.error)
+            yield* audit.logAction("tool_error", { sessionID: ctx.sessionID, callID: value.toolCallId, error: errorMessage(value.error) })
             return
           }
 
@@ -530,6 +537,20 @@ export const layer: Layer.Layer<
               cost: usage.cost,
             })
             yield* session.updateMessage(ctx.assistantMessage)
+            let linesGenerated = 0
+            if (ctx.snapshot && completedSnapshot) {
+              const diffs = yield* snapshot.diffFull(ctx.snapshot, completedSnapshot)
+              for (const diff of diffs) {
+                linesGenerated += diff.additions
+              }
+            }
+            yield* audit.recordUsage(usage.tokens.input, usage.tokens.output, linesGenerated)
+            yield* audit.logAction("step_finish", {
+              sessionID: ctx.sessionID,
+              finishReason: value.finishReason,
+              tokens: usage.tokens,
+              linesGenerated,
+            })
             if (ctx.snapshot) {
               const patch = yield* snapshot.patch(ctx.snapshot)
               if (patch.files.length) {
@@ -822,6 +843,7 @@ export const defaultLayer = Layer.suspend(() =>
     Layer.provide(Bus.layer),
     Layer.provide(Config.defaultLayer),
     Layer.provide(SyncEvent.defaultLayer),
+    Layer.provide(Audit.defaultLayer),
   ),
 )
 

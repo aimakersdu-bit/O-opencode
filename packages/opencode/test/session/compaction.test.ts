@@ -24,6 +24,7 @@ import type { Provider } from "@/provider/provider"
 import * as SessionProcessorModule from "../../src/session/processor"
 import { Snapshot } from "../../src/snapshot"
 import { ProviderTest } from "../fake/provider"
+import { Audit } from "../../src/audit"
 import { testEffect } from "../lib/effect"
 import { CrossSpawnSpawner } from "@opencode-ai/core/cross-spawn-spawner"
 import { TestConfig } from "../fixture/config"
@@ -258,6 +259,7 @@ function compactionProcessLayer(options?: CompactionProcessOptions) {
         Layer.provide(summary),
         Layer.provide(Image.defaultLayer),
         Layer.provide(status),
+        Layer.provide(Audit.defaultLayer),
       )
     : layer(options?.result ?? "continue")
   return Layer.mergeAll(SessionCompaction.layer.pipe(Layer.provide(processor)), processor, bus, status).pipe(
@@ -272,6 +274,7 @@ function compactionProcessLayer(options?: CompactionProcessOptions) {
     Layer.provide(bus),
     Layer.provide(options?.config ?? Config.defaultLayer),
     Layer.provide(SyncEvent.defaultLayer),
+    Layer.provide(Audit.defaultLayer),
   )
 }
 
