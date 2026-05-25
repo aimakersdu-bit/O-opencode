@@ -8,6 +8,7 @@ import { createSdkForServer } from "@/utils/server"
 import { useLanguage } from "./language"
 import { usePlatform } from "./platform"
 import { useServer } from "./server"
+import { pathKey } from "@/utils/path-key"
 
 const abortError = z.object({
   name: z.literal("AbortError"),
@@ -155,12 +156,30 @@ export const { use: useGlobalSDK, provider: GlobalSDKProvider } = createSimpleCo
             for await (const event of events.stream) {
               resetHeartbeat()
               streamErrorLogged = false
-              const directory = event.directory ?? "global"
-              if (event.payload.type === "sync") {
-                continue
-              }
-
-              const payload = event.payload as Event
+              const rawDir = event.directory ?? "global"
+              const directory = rawDir === "global" ? "global" : pathKey(rawDir)
+              console.log("[global-sdk] raw event payload:", event.payload)
+              const payload = (() => {
+                if (event.payload.type === "sync") {
+                  const raw = event.payload as unknown as {
+                    syncEvent?: {
+                      id: string
+                      type: string
+                      data: unknown
+                    }
+                  }
+                  const syncEvent = raw.syncEvent
+                  if (!syncEvent) return
+                  return {
+                    id: syncEvent.id,
+                    type: syncEvent.type.replace(/\.\d+$/, ""),
+                    properties: syncEvent.data,
+                  } as unknown as Event
+                }
+                return event.payload as Event
+              })()
+              if (!payload) continue
+              console.log("[global-sdk] processed event payload:", payload)
 
               const k = key(directory, payload)
               if (k) {
