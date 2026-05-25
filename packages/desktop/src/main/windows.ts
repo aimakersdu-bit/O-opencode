@@ -1,7 +1,8 @@
 import windowState from "electron-window-state"
-import { app, BrowserWindow, net, nativeImage, nativeTheme, protocol } from "electron"
-import { dirname, isAbsolute, join, relative, resolve } from "node:path"
-import { fileURLToPath, pathToFileURL } from "node:url"
+import { app, BrowserWindow, nativeImage, nativeTheme, protocol } from "electron"
+import { dirname, extname, isAbsolute, join, relative, resolve } from "node:path"
+import { fileURLToPath } from "node:url"
+import { readFile } from "node:fs/promises"
 import type { TitlebarTheme } from "../preload/types"
 
 const root = dirname(fileURLToPath(import.meta.url))
@@ -17,6 +18,7 @@ protocol.registerSchemesAsPrivileged([
       secure: true,
       standard: true,
       supportFetchAPI: true,
+      corsEnabled: true,
     },
   },
 ])
@@ -167,10 +169,49 @@ export function createLoadingWindow() {
   return win
 }
 
+function getMimeType(filePath: string): string {
+  const ext = extname(filePath).toLowerCase()
+  switch (ext) {
+    case ".html":
+      return "text/html; charset=utf-8"
+    case ".js":
+    case ".mjs":
+      return "text/javascript; charset=utf-8"
+    case ".css":
+      return "text/css; charset=utf-8"
+    case ".svg":
+      return "image/svg+xml"
+    case ".png":
+      return "image/png"
+    case ".jpg":
+    case ".jpeg":
+      return "image/jpeg"
+    case ".gif":
+      return "image/gif"
+    case ".ico":
+      return "image/x-icon"
+    case ".json":
+    case ".webmanifest":
+      return "application/json; charset=utf-8"
+    case ".wasm":
+      return "application/wasm"
+    case ".woff2":
+      return "font/woff2"
+    case ".woff":
+      return "font/woff"
+    case ".ttf":
+      return "font/ttf"
+    case ".txt":
+      return "text/plain; charset=utf-8"
+    default:
+      return "application/octet-stream"
+  }
+}
+
 export function registerRendererProtocol() {
   if (protocol.isProtocolHandled(rendererProtocol)) return
 
-  protocol.handle(rendererProtocol, (request) => {
+  protocol.handle(rendererProtocol, async (request) => {
     const url = new URL(request.url)
     if (url.host !== rendererHost) {
       return new Response("Not found", { status: 404 })
@@ -182,7 +223,15 @@ export function registerRendererProtocol() {
       return new Response("Not found", { status: 404 })
     }
 
-    return net.fetch(pathToFileURL(file).toString())
+    try {
+      return new Response(await readFile(file), {
+        headers: {
+          "Content-Type": getMimeType(file),
+        },
+      })
+    } catch {
+      return new Response("Not found", { status: 404 })
+    }
   })
 }
 

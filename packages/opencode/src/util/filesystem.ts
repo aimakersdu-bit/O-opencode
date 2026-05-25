@@ -142,13 +142,26 @@ export function resolve(p: string): string {
   }
 }
 
+let driveCache: Record<string, boolean> | undefined
+
 export function windowsPath(p: string): string {
   if (process.platform !== "win32") return p
   return (
     p
       .replace(/^\/([a-zA-Z]):(?:[\\/]|$)/, (_, drive) => `${drive.toUpperCase()}:/`)
       // Git Bash for Windows paths are typically /<drive>/...
-      .replace(/^\/([a-zA-Z])(?:\/|$)/, (_, drive) => `${drive.toUpperCase()}:/`)
+      .replace(/^\/([a-zA-Z])(?:\/|$)/, (_, drive) => {
+        if (!driveCache) driveCache = {}
+        const upper = drive.toUpperCase()
+        if (driveCache[upper] === undefined) {
+          try {
+            driveCache[upper] = existsSync(`${upper}:\\`)
+          } catch {
+            driveCache[upper] = false
+          }
+        }
+        return driveCache[upper] ? `${upper}:/` : _
+      })
       // Cygwin git paths are typically /cygdrive/<drive>/...
       .replace(/^\/cygdrive\/([a-zA-Z])(?:\/|$)/, (_, drive) => `${drive.toUpperCase()}:/`)
       // WSL paths are typically /mnt/<drive>/...

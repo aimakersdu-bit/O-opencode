@@ -1,6 +1,6 @@
 import { NodeFileSystem } from "@effect/platform-node"
 import { dirname, join, relative, resolve as pathResolve } from "path"
-import { realpathSync } from "fs"
+import { existsSync, realpathSync } from "fs"
 import * as NFS from "fs/promises"
 import { lookup } from "mime-types"
 import { Effect, FileSystem, Layer, Schema, Context } from "effect"
@@ -223,11 +223,24 @@ export namespace AppFileSystem {
     }
   }
 
+  let driveCache: Record<string, boolean> | undefined
+
   export function windowsPath(p: string): string {
     if (process.platform !== "win32") return p
     return p
       .replace(/^\/([a-zA-Z]):(?:[\\/]|$)/, (_, drive) => `${drive.toUpperCase()}:/`)
-      .replace(/^\/([a-zA-Z])(?:\/|$)/, (_, drive) => `${drive.toUpperCase()}:/`)
+      .replace(/^\/([a-zA-Z])(?:\/|$)/, (_, drive) => {
+        if (!driveCache) driveCache = {}
+        const upper = drive.toUpperCase()
+        if (driveCache[upper] === undefined) {
+          try {
+            driveCache[upper] = existsSync(`${upper}:\\`)
+          } catch {
+            driveCache[upper] = false
+          }
+        }
+        return driveCache[upper] ? `${upper}:/` : _
+      })
       .replace(/^\/cygdrive\/([a-zA-Z])(?:\/|$)/, (_, drive) => `${drive.toUpperCase()}:/`)
       .replace(/^\/mnt\/([a-zA-Z])(?:\/|$)/, (_, drive) => `${drive.toUpperCase()}:/`)
   }

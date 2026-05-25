@@ -16,7 +16,7 @@ export function checkAppExists(appName: string) {
   return checkMacosApp(appName)
 }
 
-export function resolveAppPath(appName: string) {
+export async function resolveAppPath(appName: string): Promise<string | null> {
   if (process.platform !== "win32") return appName
   return resolveWindowsAppPath(appName)
 }
@@ -58,7 +58,8 @@ async function checkMacosApp(appName: string) {
 async function resolveWindowsAppPath(appName: string): Promise<string | null> {
   let output: string
   try {
-    output = execFilePromise("where", [appName]).toString()
+    const result = await execFilePromise("where", [appName])
+    output = result.stdout
   } catch {
     return null
   }

@@ -102,3 +102,21 @@ const table = sqliteTable("session", {
 ## Type Checking
 
 - Always run `bun typecheck` from package directories (e.g., `packages/opencode`), never `tsc` directly.
+
+## Git Workflow
+
+I work in feature branches and git worktrees, never directly on dev/origin.
+If a change seems unrelated to current work, suggest creating a new worktree first.
+
+- **Layout:** Standard clone with `.worktrees/` folder. Run worktree commands from repo root, not inside a worktree.
+- **Worktree dirs:** Always replace `/` with `-` in worktree directory names under `.worktrees/` (branch `workflow/foo` → dir `.worktrees/workflow-foo`). The git branch name keeps its slashes.
+- **Commits:** Follow [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/).
+
+## Multi-Agent Workflow
+
+Use when: 3+ files, API/schema changes, >30 min work, or cross-cutting concerns.
+
+Steps: Setup (@pm + worktree) -> Plan (with conditional Test Design) -> @check (incl. testability) + @simplify review -> Split for @make -> @test writes failing tests (RED) -> @make implements (TDD: RED→GREEN) -> @check + @simplify review.
+
+Read `.opencode/docs/multi-agent-workflow.md` for task splitting spec, integration contracts, and example format.
+
