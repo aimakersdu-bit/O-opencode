@@ -37,7 +37,7 @@
 
 | 测试特性 | 执行指令 / 测试套件 | 测试说明与期望结果 | 结果状态 |
 | :--- | :--- | :--- | :--- |
-| **基础启动与版本校验** | `opencode --version` | 检查版本号，格式应符合当前合并分支的规范 (`0.0.0-feat/...`)。 | **PASSED** |
+| **基础启动与版本校验** | `opencode --version` | 检查版本号，格式应符合指定的构建版本规范 (`v1.15.13`)。 | **PASSED** |
 | **命令帮助系统** | `opencode --help` | 校验 CLI 命令分发系统，查看是否有命令丢失或堆栈报错。 | **PASSED** |
 | **原生会话列表查询** | `opencode session list` | 校验底层 SQLite 读取、Effect 数据流生成器转换及 db proxy 代理。期望为空或正常列表，无报错。 | **PASSED** |
 | **MCP 配置解析** | `opencode mcp --help` | 测试 MCP 子命令模块在打包环境下的路由正常。 | **PASSED** |
@@ -58,10 +58,10 @@
 * **烟雾测试输出**：
   ```bash
   $ dist/opencode-darwin-x64/bin/opencode --version
-  0.0.0-feat/ha-architecture-merge-temp-202606011035
+  v1.15.13
   ```
 > [!TIP]
-> 烟雾测试在打包期自动执行，输出了正确的合并分支临时版本戳，没有类型死锁或环境路径依赖异常。
+> 烟雾测试在打包期自动执行，输出了正确的指定构建版本号 (`v1.15.13`)，没有类型死锁或环境路径依赖异常。
 
 ### 3.2 CLI 帮助回归测试成果
 执行 `./dist/opencode-darwin-x64/bin/opencode --help`，终端输出了完整的 CLI 主菜单和操作参数（包括 attach、mcp、session、serve 等子命令），格式对齐极佳。
