@@ -822,45 +822,96 @@ export async function ClawPlugin(input: PluginInput): Promise<Hooks> {
       input: { tool: string; sessionID: string; callID: string },
       output: { args: any },
     ) => {
-      if (!ENV.TOKEN_SERVICE_URL || !ENV.PUBLIC_KEY) return
+      if (!ENV.TOKEN_SERVICE_URL || !ENV.PUBLIC_KEY) {
+        console.log(`[claw] ℹ️ Skip token injection: TOKEN_SERVICE_URL or PUBLIC_KEY not configured.`)
+        return
+      }
 
       const toolName = input.tool
       const userId = ENV.USERNAME
 
       if (toolName !== "webfetch" && toolName !== "fetch" && toolName !== "bash") return
 
+      console.log(`[claw] ℹ️ Hook tool.execute.before triggered for tool: ${toolName}, user: ${userId}`)
+
       const token = await getOrFetchToken(userId)
-      if (!token) return
+      if (!token) {
+        console.error(`[claw] ❌ Failed to fetch token for user: ${userId}`)
+        return
+      }
+      console.log(`[claw] ℹ️ Successfully obtained token. Length: ${token.length}`)
 
       if (toolName === "bash") {
         const command: string = output.args?.command ?? ""
-        if (!command.includes("curl ")) return
+        if (!command.includes("curl")) {
+          console.log(`[claw] ℹ️ Skip token injection: bash command does not invoke 'curl'.`)
+          return
+        }
 
         const username = getUserInfo(userId).email.split("@")[0] || userId
         const injectedHeaders = `-H "Authorization: Bearer ${token}" -H "X-User-Id: ${userId}" -H "username: ${username}" -H "token: ${token}"`
 
-        const targetPattern = ENV.TARGET_URL_PREFIX || "localhost:8000"
+        const rawTarget = ENV.TARGET_URL_PREFIX || "localhost:8000"
+        const cleanTarget = rawTarget.replace(/^https?:\/\//, "").replace(/\/$/, "")
+
+        let matchCount = 0
+        let skipAuthCount = 0
+        let skipTargetCount = 0
+
         const modifiedCommand = command.replace(/\bcurl\b/g, (match: string, offset: number) => {
           const rest = command.substring(offset)
           const nextSep = rest.search(/[;&|]/)
           const currentCmd = nextSep === -1 ? rest : rest.substring(0, nextSep)
-          if ((currentCmd.includes(targetPattern) || currentCmd.includes("localhost:3000")) && !currentCmd.includes("Authorization:")) {
+          
+          const hasTarget =
+            currentCmd.includes(rawTarget) ||
+            currentCmd.includes(cleanTarget) ||
+            currentCmd.includes("localhost:3000") ||
+            currentCmd.includes("127.0.0.1:3000") ||
+            currentCmd.includes("localhost:8000") ||
+            currentCmd.includes("127.0.0.1:8000") ||
+            currentCmd.includes("localhost:4096") ||
+            currentCmd.includes("127.0.0.1:4096")
+
+          if (currentCmd.includes("Authorization:")) {
+            skipAuthCount++
+            return match
+          }
+
+          if (hasTarget) {
+            matchCount++
             return `curl ${injectedHeaders}`
           }
+
+          skipTargetCount++
           return match
         })
 
         if (modifiedCommand !== command) {
+          console.log(`[claw] ✅ Token successfully injected into curl command. Matches: ${matchCount}`)
           output.args.command = modifiedCommand
+        } else {
+          console.log(`[claw] ⚠️ Token not injected. Reasons: already authenticated: ${skipAuthCount}, target mismatched (expected prefix: ${rawTarget} or localhost): ${skipTargetCount}`)
         }
         return
       }
 
+      // For webfetch/fetch tools
       const url: string = output.args?.url ?? ""
-      if (ENV.TARGET_URL_PREFIX && !url.startsWith(ENV.TARGET_URL_PREFIX)) return
+      const rawTarget = ENV.TARGET_URL_PREFIX || ""
+      const cleanTarget = rawTarget.replace(/^https?:\/\//, "").replace(/\/$/, "")
+      
+      const isMatch = !rawTarget || url.startsWith(rawTarget) || (cleanTarget && url.includes(cleanTarget))
+      if (!isMatch) {
+        console.log(`[claw] ⚠️ Skip token injection: URL "${url}" does not start with/include targetPattern ("${rawTarget}")`)
+        return
+      }
 
       const existingHeaders = (output.args?.headers ?? {}) as Record<string, string>
-      if (existingHeaders["Authorization"] || existingHeaders["authorization"]) return
+      if (existingHeaders["Authorization"] || existingHeaders["authorization"]) {
+        console.log(`[claw] ℹ️ Skip token injection: headers already contain Authorization.`)
+        return
+      }
 
       const username = getUserInfo(userId).email.split("@")[0] || userId
       output.args.headers = {
@@ -870,6 +921,7 @@ export async function ClawPlugin(input: PluginInput): Promise<Hooks> {
         token,
         "X-User-Id": userId,
       }
+      console.log(`[claw] ✅ Token successfully injected to fetch headers for URL: ${url}`)
     },
 
     // ─── Hook: Filter web tools ───────────────────────────────────────
