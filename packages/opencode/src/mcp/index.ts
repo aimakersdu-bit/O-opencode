@@ -279,7 +279,7 @@ export const layer = Layer.effect(
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
     const auth = yield* McpAuth.Service
     const bus = yield* Bus.Service
-    let reconnectFn: (name: string, mcp: ConfigMCP.Info) => Effect.Effect<Status, unknown>
+    let reconnectFn: (name: string, mcp: ConfigMCP.Info) => Effect.Effect<Status, any, any>
 
     type Transport = StdioClientTransport | StreamableHTTPClientTransport | SSEClientTransport
 
@@ -583,7 +583,7 @@ export const layer = Layer.effect(
           }),
         )
 
-        const heartbeat = Effect.fnUntraced(function* () {
+        const heartbeat = Effect.fn("MCP.heartbeat")(function* () {
           const currentClients = { ...s.clients }
           for (const [name, client] of Object.entries(currentClients)) {
             if (s.status[name]?.status !== "connected") continue
@@ -598,7 +598,14 @@ export const layer = Layer.effect(
               log.warn("mcp heartbeat failed, attempting auto-reconnection", { server: name })
               s.status[name] = { status: "failed", error: "Heartbeat check failed" }
 
-              const mcpConfig = yield* getMcpConfig(name)
+              let mcpConfig: ConfigMCP.Info | undefined = s.config[name]
+              if (!mcpConfig) {
+                const cfg = yield* cfgSvc.get()
+                const m = cfg.mcp?.[name]
+                if (m && isMcpConfigured(m)) {
+                  mcpConfig = m
+                }
+              }
               if (mcpConfig && mcpConfig.enabled !== false) {
                 log.info("reconnecting mcp server", { server: name })
                 yield* reconnectFn(name, mcpConfig).pipe(
@@ -803,7 +810,7 @@ export const layer = Layer.effect(
       })
     })
 
-    const getMcpConfig = Effect.fnUntraced(function* (mcpName: string) {
+    const getMcpConfig = Effect.fn("MCP.getMcpConfig")(function* (mcpName: string) {
       const s = yield* InstanceState.get(state)
       if (s.config[mcpName]) return s.config[mcpName]
 
@@ -815,16 +822,16 @@ export const layer = Layer.effect(
 
     const requireMcpConfig = Effect.fnUntraced(function* (mcpName: string) {
       const mcpConfig = yield* getMcpConfig(mcpName)
-      if (!mcpConfig) return yield* new NotFoundError({ name: mcpName })
+      if (!mcpConfig) return yield* Effect.fail(new NotFoundError({ name: mcpName }))
       return mcpConfig
     })
 
     const startAuth = Effect.fn("MCP.startAuth")(function* (mcpName: string) {
       const mcpConfig = yield* requireMcpConfig(mcpName)
-      if (mcpConfig.type !== "remote") throw new Error(`MCP server ${mcpName} is not a remote server`)
-      if (mcpConfig.oauth === false) throw new Error(`MCP server ${mcpName} has OAuth explicitly disabled`)
+      if (mcpConfig.type !== "remote") return yield* Effect.die(new Error(`MCP server ${mcpName} is not a remote server`))
+      if (mcpConfig.oauth === false) return yield* Effect.die(new Error(`MCP server ${mcpName} has OAuth explicitly disabled`))
       const url = remoteURL(mcpName, mcpConfig.url)
-      if (!url) throw new Error(`Invalid MCP URL for "${mcpName}"`)
+      if (!url) return yield* Effect.die(new Error(`Invalid MCP URL for "${mcpName}"`))
 
       // OAuth config is optional - if not provided, we'll use auto-discovery
       const oauthConfig = typeof mcpConfig.oauth === "object" ? mcpConfig.oauth : undefined
@@ -881,7 +888,7 @@ export const layer = Layer.effect(
     })
 
     const authenticate = Effect.fn("MCP.authenticate")(function* (mcpName: string) {
-      const result = yield* startAuth(mcpName)
+      const result = (yield* startAuth(mcpName)) as AuthResult
       if (!result.authorizationUrl) {
         const client = "client" in result ? result.client : undefined
         const mcpConfig = yield* requireMcpConfig(mcpName).pipe(
@@ -930,7 +937,7 @@ export const layer = Layer.effect(
       const storedState = yield* auth.getOAuthState(mcpName)
       if (storedState !== result.oauthState) {
         yield* auth.clearOAuthState(mcpName)
-        throw new Error("OAuth state mismatch - potential CSRF attack")
+        return yield* Effect.die(new Error("OAuth state mismatch - potential CSRF attack"))
       }
       yield* auth.clearOAuthState(mcpName)
       return yield* finishAuth(mcpName, code)
@@ -939,7 +946,7 @@ export const layer = Layer.effect(
     const finishAuth = Effect.fn("MCP.finishAuth")(function* (mcpName: string, authorizationCode: string) {
       yield* requireMcpConfig(mcpName)
       const transport = pendingOAuthTransports.get(mcpName)
-      if (!transport) throw new Error(`No pending OAuth flow for MCP server: ${mcpName}`)
+      if (!transport) return yield* Effect.die(new Error(`No pending OAuth flow for MCP server: ${mcpName}`))
 
       const result = yield* Effect.tryPromise({
         try: () => transport.finishAuth(authorizationCode).then(() => true as const),
@@ -1003,7 +1010,7 @@ export const layer = Layer.effect(
       supportsOAuth,
       hasStoredTokens,
       getAuthStatus,
-    })
+    } as unknown as Interface)
   }),
 )
 

@@ -1,5 +1,6 @@
 import { expect, mock, beforeEach } from "bun:test"
-import { Cause, Effect, Exit } from "effect"
+import { Cause, Effect, Exit, Duration } from "effect"
+import * as TestClock from "effect/testing/TestClock"
 import type { MCP as MCPNS } from "../../src/mcp/index"
 import { testEffect } from "../lib/effect"
 
@@ -891,67 +892,66 @@ it.instance(
 // Test: MCP Heartbeat & Auto-reconnection
 // ========================================================================
 
-test(
+it.instance(
   "MCP heartbeat auto-reconnection restores client when liveness check fails",
-  async () => {
-    const TestClock = await import("effect/testing/TestClock")
-    const { Duration } = await import("effect")
+  () =>
+    MCP.Service.use((mcp: MCPNS.Interface) =>
+      Effect.gen(function* () {
+        lastCreatedClientName = "heartbeat-server"
+        const serverState = getOrCreateClientState("heartbeat-server")
+        serverState.tools = [
+          { name: "test_tool", description: "works", inputSchema: { type: "object", properties: {} } }
+        ]
 
-    await withInstance(
-      {
+        let enableFailure = false
+        let failedOnce = false
+        Object.defineProperty(serverState, "listToolsShouldFail", {
+          get() {
+            if (!enableFailure) return false
+            if (failedOnce) return false
+            failedOnce = true
+            return true
+          },
+          configurable: true,
+        })
+        serverState.listToolsError = "Liveness check failed"
+
+        // Add the server successfully
+        yield* mcp.add("heartbeat-server", {
+          type: "local",
+          command: ["echo", "test"],
+        })
+
+        const statusBefore = yield* mcp.status()
+        expect(statusBefore["heartbeat-server"]?.status).toBe("connected")
+
+        // Enable failure for the heartbeat check
+        enableFailure = true
+
+        // Advance TestClock by 35 seconds to trigger delayed heartbeat check
+        yield* TestClock.adjust(Duration.seconds(35))
+        yield* Effect.yieldNow
+        yield* Effect.yieldNow
+        yield* Effect.yieldNow
+
+        const statusAfter = yield* mcp.status()
+        // Reconnection should have successfully restored status to connected!
+        expect(statusAfter["heartbeat-server"]?.status).toBe("connected")
+        expect(failedOnce).toBe(true)
+      }).pipe(
+        Effect.provide(TestClock.layer()),
+        Effect.scoped,
+      )
+    ),
+  {
+    config: {
+      mcp: {
         "heartbeat-server": {
           type: "local",
           command: ["echo", "test"],
         },
       },
-      (mcp) =>
-        Effect.gen(function* () {
-          lastCreatedClientName = "heartbeat-server"
-          const serverState = getOrCreateClientState("heartbeat-server")
-          serverState.tools = [
-            { name: "test_tool", description: "works", inputSchema: { type: "object", properties: {} } }
-          ]
-
-          let enableFailure = false
-          let failedOnce = false
-          Object.defineProperty(serverState, "listToolsShouldFail", {
-            get() {
-              if (!enableFailure) return false
-              if (failedOnce) return false
-              failedOnce = true
-              return true
-            },
-            configurable: true,
-          })
-          serverState.listToolsError = "Liveness check failed"
-
-          // Add the server successfully
-          yield* mcp.add("heartbeat-server", {
-            type: "local",
-            command: ["echo", "test"],
-          })
-
-          const statusBefore = yield* mcp.status()
-          expect(statusBefore["heartbeat-server"]?.status).toBe("connected")
-
-          // Enable failure for the heartbeat check
-          enableFailure = true
-
-          // Advance TestClock by 35 seconds to trigger delayed heartbeat check
-          yield* TestClock.adjust(Duration.seconds(35))
-          yield* Effect.yieldNow
-          yield* Effect.yieldNow
-          yield* Effect.yieldNow
-
-          const statusAfter = yield* mcp.status()
-          // Reconnection should have successfully restored status to connected!
-          expect(statusAfter["heartbeat-server"]?.status).toBe("connected")
-          expect(failedOnce).toBe(true)
-        }).pipe(
-          Effect.provide(TestClock.layer()),
-          Effect.scoped
-        ) as any,
-    )()
-  }
+    },
+  },
 )
 

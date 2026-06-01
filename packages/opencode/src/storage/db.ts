@@ -13,6 +13,7 @@ import { Flag } from "@opencode-ai/core/flag/flag"
 import { InstallationChannel } from "@opencode-ai/core/installation/version"
 import { EffectBridge } from "@/effect/bridge"
 import { init } from "#db"
+import { lazy } from "@/util/lazy"
 import { Effect, Schema } from "effect"
 import type { MySql2Database } from "drizzle-orm/mysql2"
 
@@ -102,7 +103,7 @@ let loaded = false
 
 export const Client = Object.assign(
   (flags: DatabaseFlags = readRuntimeFlags()): Client => {
-    if (backend === "mysql") return undefined as unknown as SQLiteBunDatabase
+    if (backend === "mysql") return undefined as unknown as Client
     if (loaded) return client as Client
 
     const dbPath = getPath(flags)

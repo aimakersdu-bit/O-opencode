@@ -4,7 +4,7 @@
 import { bigint, index, int, json, mysqlTable, primaryKey, text, varchar } from "drizzle-orm/mysql-core"
 import { ProjectTable } from "./project.mysql.sql"
 import type { MessageV2 } from "../../../session/message-v2"
-import type { SessionMessage } from "../../../v2/session-message"
+import type { SessionMessage } from "@opencode-ai/core/session-message"
 import type { Snapshot } from "../../../snapshot"
 import type { Permission } from "../../../permission"
 import type { ProjectID } from "../../../project/schema"
