@@ -1,0 +1,2144 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="多智能体协同与记忆压缩架构 - OpenCode 生产级实践">
+  <title>多智能体协同与记忆压缩架构 | OpenCode Sharing</title>
+  
+  <!-- Google Fonts: Inter for text, Fira Code for code -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;500;600&family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+  
+  <!-- Mermaid.js CDN for dynamic rendering -->
+  <script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+  <script>
+    mermaid.initialize({
+      theme: 'dark',
+      startOnLoad: true,
+      flowchart: { useMaxWidth: true, htmlLabels: true, curve: 'basis' },
+      securityLevel: 'loose'
+    });
+  </script>
+
+  <style>
+    /* ==========================================================================
+       1. DESIGN SYSTEM & VARIABLE DEFINITIONS
+       ========================================================================== */
+    :root {
+      /* Colors */
+      --bg-dark: #0a0c10;
+      --bg-card: rgba(16, 20, 30, 0.6);
+      --bg-card-hover: rgba(22, 28, 42, 0.85);
+      --border-color: rgba(255, 255, 255, 0.08);
+      --border-color-glow: rgba(0, 162, 255, 0.3);
+      
+      --text-main: #f3f4f6;
+      --text-muted: #9ca3af;
+      --text-dimmed: #6b7280;
+      
+      /* Neon Accents */
+      --accent-blue: #00d2ff;
+      --accent-green: #00f2fe;
+      --accent-purple: #9d4edd;
+      --accent-pink: #ff007f;
+      --accent-neon-green: #39ff14;
+      
+      --glow-blue: 0 0 15px rgba(0, 210, 255, 0.4);
+      --glow-pink: 0 0 15px rgba(255, 0, 127, 0.4);
+      
+      /* Font stacks */
+      --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      --font-mono: 'Fira Code', source-code-pro, Menlo, Monaco, Consolas, monospace;
+      
+      /* Animation speeds */
+      --transition-fast: 0.2s ease;
+      --transition-medium: 0.4s cubic-bezier(0.16, 1, 0.3, 1);
+      --transition-slow: 0.8s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    /* Light Theme Overrides */
+    body.light-theme {
+      --bg-dark: #f8fafc;
+      --bg-card: rgba(255, 255, 255, 0.8);
+      --bg-card-hover: rgba(255, 255, 255, 0.95);
+      --border-color: rgba(0, 0, 0, 0.08);
+      --border-color-glow: rgba(14, 165, 233, 0.4);
+      
+      --text-main: #0f172a;
+      --text-muted: #475569;
+      --text-dimmed: #94a3b8;
+      
+      --accent-blue: #0ea5e9;
+      --accent-green: #0d9488;
+      --accent-purple: #7c3aed;
+      --accent-pink: #db2777;
+      
+      --glow-blue: 0 0 10px rgba(14, 165, 233, 0.25);
+      --glow-pink: 0 0 10px rgba(219, 39, 119, 0.25);
+    }
+
+    /* ==========================================================================
+       2. BASE STYLING & GENERAL LAYOUT
+       ========================================================================== */
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      font-family: var(--font-sans);
+      background-color: var(--bg-dark);
+      color: var(--text-main);
+      transition: background-color var(--transition-medium), color var(--transition-medium);
+    }
+
+    /* Backdrop subtle glowing background gradients */
+    body::before {
+      content: '';
+      position: absolute;
+      width: 60vw;
+      height: 60vh;
+      border-radius: 50%;
+      background: radial-gradient(circle, rgba(0, 210, 255, 0.06) 0%, rgba(0, 0, 0, 0) 70%);
+      top: -10%;
+      left: -10%;
+      pointer-events: none;
+      z-index: 0;
+    }
+
+    body::after {
+      content: '';
+      position: absolute;
+      width: 60vw;
+      height: 60vh;
+      border-radius: 50%;
+      background: radial-gradient(circle, rgba(157, 78, 221, 0.05) 0%, rgba(0, 0, 0, 0) 70%);
+      bottom: -10%;
+      right: -10%;
+      pointer-events: none;
+      z-index: 0;
+    }
+
+    /* ==========================================================================
+       3. SLIDE FRAMEWORK ENGINE
+       ========================================================================== */
+    .slider-container {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      z-index: 10;
+    }
+
+    .slide {
+      position: absolute;
+      width: 90%;
+      max-width: 1400px;
+      height: 85%;
+      max-height: 850px;
+      opacity: 0;
+      visibility: hidden;
+      transform: scale(0.96) translateY(20px);
+      transition: opacity var(--transition-medium), transform var(--transition-medium), visibility var(--transition-medium);
+      display: flex;
+      flex-direction: column;
+      justify-content: flex-start;
+      padding: 40px;
+      border-radius: 24px;
+      background: var(--bg-card);
+      border: 1px solid var(--border-color);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.3);
+      overflow-y: auto;
+    }
+
+    /* Responsive scaling container logic */
+    .slide.active {
+      opacity: 1;
+      visibility: visible;
+      transform: scale(1) translateY(0);
+      z-index: 20;
+    }
+
+    .slide.prev-slide {
+      transform: scale(0.94) translateX(-100%);
+      opacity: 0;
+    }
+
+    .slide.next-slide {
+      transform: scale(0.94) translateX(100%);
+      opacity: 0;
+    }
+
+    /* Slide Header */
+    .slide-header {
+      margin-bottom: 25px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border-bottom: 1px solid var(--border-color);
+      padding-bottom: 15px;
+    }
+
+    .slide-title-area {
+      display: flex;
+      align-items: center;
+      gap: 15px;
+    }
+
+    .slide-index-badge {
+      font-family: var(--font-mono);
+      font-size: 0.85rem;
+      background: linear-gradient(135deg, var(--accent-blue), var(--accent-purple));
+      color: #fff;
+      padding: 4px 10px;
+      border-radius: 8px;
+      font-weight: 600;
+    }
+
+    .slide-title {
+      font-size: 2.2rem;
+      font-weight: 800;
+      letter-spacing: -0.03em;
+      background: linear-gradient(to right, var(--text-main) 30%, var(--accent-blue) 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+    }
+
+    .slide-section-title {
+      font-size: 0.9rem;
+      font-weight: 600;
+      color: var(--accent-pink);
+      text-transform: uppercase;
+      letter-spacing: 0.15em;
+    }
+
+    .slide-body {
+      flex: 1;
+      position: relative;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+      justify-content: flex-start;
+    }
+
+    /* ==========================================================================
+       4. NAVIGATION & CONTROLS UI
+       ========================================================================== */
+    .controls {
+      position: absolute;
+      bottom: 25px;
+      right: 5%;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      z-index: 100;
+    }
+
+    .control-btn {
+      width: 48px;
+      height: 48px;
+      border-radius: 14px;
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid var(--border-color);
+      color: var(--text-main);
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 1.2rem;
+      transition: all var(--transition-fast);
+      backdrop-filter: blur(8px);
+    }
+
+    .control-btn:hover {
+      background: var(--border-color-glow);
+      border-color: var(--accent-blue);
+      transform: translateY(-2px);
+      box-shadow: var(--glow-blue);
+    }
+
+    .control-btn:active {
+      transform: translateY(0);
+    }
+
+    /* Quick status / progress display */
+    .progress-bar-container {
+      position: absolute;
+      bottom: 0;
+      left: 0;
+      width: 100%;
+      height: 5px;
+      background: rgba(255, 255, 255, 0.05);
+      z-index: 110;
+    }
+
+    .progress-bar-fill {
+      height: 100%;
+      background: linear-gradient(90deg, var(--accent-blue), var(--accent-purple), var(--accent-pink));
+      width: 0%;
+      transition: width var(--transition-fast) linear;
+    }
+
+    .top-controls {
+      position: absolute;
+      top: 25px;
+      right: 5%;
+      display: flex;
+      align-items: center;
+      gap: 15px;
+      z-index: 100;
+    }
+
+    .top-btn {
+      padding: 8px 16px;
+      border-radius: 10px;
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid var(--border-color);
+      color: var(--text-muted);
+      cursor: pointer;
+      font-size: 0.85rem;
+      font-weight: 500;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      transition: all var(--transition-fast);
+      backdrop-filter: blur(8px);
+    }
+
+    .top-btn:hover {
+      border-color: var(--accent-blue);
+      color: var(--text-main);
+      background: rgba(0, 210, 255, 0.08);
+    }
+
+    /* Side menu Table of Contents Drawer */
+    .toc-drawer {
+      position: absolute;
+      top: 0;
+      left: -320px;
+      width: 320px;
+      height: 100%;
+      background: rgba(8, 10, 16, 0.95);
+      border-right: 1px solid var(--border-color);
+      z-index: 200;
+      padding: 40px 20px;
+      transition: left var(--transition-medium);
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+      box-shadow: 10px 0 30px rgba(0, 0, 0, 0.5);
+    }
+
+    .toc-drawer.open {
+      left: 0;
+    }
+
+    .toc-title {
+      font-size: 1.5rem;
+      font-weight: 700;
+      background: linear-gradient(to right, var(--accent-blue), var(--accent-purple));
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+      margin-bottom: 10px;
+    }
+
+    .toc-list {
+      flex: 1;
+      overflow-y: auto;
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .toc-item {
+      padding: 12px 16px;
+      border-radius: 10px;
+      cursor: pointer;
+      font-size: 0.85rem;
+      color: var(--text-muted);
+      transition: all var(--transition-fast);
+      border: 1px solid transparent;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .toc-item:hover {
+      background: rgba(255, 255, 255, 0.05);
+      color: var(--text-main);
+    }
+
+    .toc-item.active {
+      background: rgba(0, 210, 255, 0.08);
+      border-color: rgba(0, 210, 255, 0.2);
+      color: var(--accent-blue);
+      font-weight: 600;
+    }
+
+    .toc-overlay {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      background: rgba(0, 0, 0, 0.5);
+      z-index: 190;
+      opacity: 0;
+      visibility: hidden;
+      transition: opacity var(--transition-fast);
+    }
+
+    .toc-overlay.open {
+      opacity: 1;
+      visibility: visible;
+    }
+
+    /* Key press visual helper */
+    .keypress-indicator {
+      position: absolute;
+      bottom: 25px;
+      left: 5%;
+      background: rgba(0, 0, 0, 0.6);
+      padding: 6px 12px;
+      border-radius: 8px;
+      font-size: 0.75rem;
+      color: var(--text-dimmed);
+      display: flex;
+      gap: 6px;
+      align-items: center;
+      border: 1px solid var(--border-color);
+      z-index: 100;
+    }
+
+    .key-badge {
+      background: rgba(255, 255, 255, 0.1);
+      padding: 2px 6px;
+      border-radius: 4px;
+      font-family: var(--font-mono);
+      color: var(--text-main);
+      border-bottom: 2px solid rgba(255, 255, 255, 0.2);
+    }
+
+    /* ==========================================================================
+       5. UNIVERSAL CONTENT COMPONENTS
+       ========================================================================== */
+    h1, h2, h3, h4, h5, h6 {
+      font-family: var(--font-sans);
+      font-weight: 700;
+    }
+
+    p {
+      line-height: 1.6;
+      font-size: 1.05rem;
+      color: var(--text-muted);
+    }
+
+    /* Grid helper utility classes */
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 30px;
+    }
+
+    .grid-3 {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 20px;
+    }
+
+    .grid-4 {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 15px;
+    }
+
+    /* Visual Content Card */
+    .info-card {
+      background: rgba(255, 255, 255, 0.02);
+      border: 1px solid var(--border-color);
+      border-radius: 16px;
+      padding: 25px;
+      transition: all var(--transition-fast);
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .info-card:hover {
+      background: var(--bg-card-hover);
+      border-color: var(--border-color-glow);
+      transform: translateY(-4px);
+    }
+
+    .card-title {
+      font-size: 1.25rem;
+      font-weight: 700;
+      color: var(--accent-blue);
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .card-meta {
+      font-size: 0.8rem;
+      color: var(--accent-pink);
+      font-family: var(--font-mono);
+      font-weight: 600;
+      letter-spacing: 0.05em;
+    }
+
+    /* Highlight bullet lists */
+    .highlight-list {
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .highlight-list li {
+      position: relative;
+      padding-left: 28px;
+      line-height: 1.5;
+      color: var(--text-muted);
+    }
+
+    .highlight-list li::before {
+      content: '✦';
+      position: absolute;
+      left: 0;
+      color: var(--accent-blue);
+      font-weight: bold;
+    }
+
+    /* Styled Tables */
+    .styled-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.9rem;
+      border-radius: 12px;
+      overflow: hidden;
+      border: 1px solid var(--border-color);
+    }
+
+    .styled-table th {
+      background: rgba(255, 255, 255, 0.04);
+      padding: 14px 18px;
+      text-align: left;
+      font-weight: 600;
+      color: var(--accent-blue);
+      border-bottom: 1px solid var(--border-color);
+    }
+
+    .styled-table td {
+      padding: 14px 18px;
+      border-bottom: 1px solid var(--border-color);
+      color: var(--text-muted);
+    }
+
+    .styled-table tr:last-child td {
+      border-bottom: none;
+    }
+
+    .styled-table tr:hover td {
+      background: rgba(255, 255, 255, 0.015);
+      color: var(--text-main);
+    }
+
+    /* Code Block styling */
+    .code-container {
+      border: 1px solid var(--border-color);
+      border-radius: 14px;
+      overflow: hidden;
+      background: #0d1117;
+      display: flex;
+      flex-direction: column;
+      box-shadow: inset 0 2px 10px rgba(0, 0, 0, 0.5);
+    }
+
+    .code-header {
+      background: #161b22;
+      padding: 10px 18px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border-bottom: 1px solid var(--border-color);
+    }
+
+    .code-lang-label {
+      font-family: var(--font-mono);
+      font-size: 0.75rem;
+      color: var(--text-muted);
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+
+    .code-block {
+      padding: 18px;
+      overflow: auto;
+      font-family: var(--font-mono);
+      font-size: 0.85rem;
+      line-height: 1.5;
+      color: #c9d1d9;
+      text-align: left;
+    }
+
+    /* Syntaxes highlight overrides */
+    .keyword { color: #ff7b72; font-weight: 500; }
+    .string { color: #a5d6ff; }
+    .comment { color: #8b949e; font-style: italic; }
+    .function { color: #d2a8ff; }
+    .number { color: #f0883e; }
+    .type { color: #ff9b50; }
+    .annotation { color: var(--accent-neon-green); font-weight: 600; }
+
+    /* ==========================================================================
+       6. SLIDE SPECIFIC INTERACTIVE STYLES
+       ========================================================================== */
+    
+    /* Slide 1 - Title slide special styles */
+    .slide-title-bg {
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      align-items: flex-start;
+      height: 100%;
+      padding-left: 5%;
+    }
+
+    .glow-title {
+      font-size: 3.5rem;
+      font-weight: 900;
+      line-height: 1.15;
+      margin-bottom: 20px;
+      background: linear-gradient(135deg, #ffffff 10%, var(--accent-blue) 60%, var(--accent-purple) 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+      letter-spacing: -0.04em;
+    }
+
+    .glow-subtitle {
+      font-size: 1.6rem;
+      font-weight: 400;
+      color: var(--text-muted);
+      margin-bottom: 40px;
+      letter-spacing: -0.01em;
+    }
+
+    .title-footer {
+      display: flex;
+      gap: 30px;
+      font-family: var(--font-mono);
+      font-size: 0.85rem;
+      color: var(--accent-blue);
+      border-top: 1px solid var(--border-color);
+      padding-top: 20px;
+      width: 80%;
+    }
+
+    /* Slide 4 - Meet the Agents tabs & detail layout */
+    .agent-sim-container {
+      display: flex;
+      gap: 25px;
+      flex: 1;
+      min-height: 0;
+    }
+
+    .agent-tabs-list {
+      width: 25%;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .agent-tab-btn {
+      padding: 16px;
+      border-radius: 12px;
+      background: rgba(255, 255, 255, 0.02);
+      border: 1px solid var(--border-color);
+      color: var(--text-muted);
+      cursor: pointer;
+      text-align: left;
+      transition: all var(--transition-fast);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .agent-tab-btn:hover {
+      background: rgba(255, 255, 255, 0.05);
+      color: var(--text-main);
+      transform: translateX(4px);
+    }
+
+    .agent-tab-btn.active {
+      background: rgba(0, 210, 255, 0.06);
+      border-color: var(--accent-blue);
+      color: var(--accent-blue);
+      font-weight: 600;
+      box-shadow: var(--glow-blue);
+    }
+
+    .agent-tab-btn .agent-tag {
+      font-family: var(--font-mono);
+      font-size: 0.7rem;
+      background: rgba(255, 255, 255, 0.05);
+      padding: 2px 6px;
+      border-radius: 4px;
+      color: var(--text-muted);
+    }
+
+    .agent-tab-btn.active .agent-tag {
+      background: var(--accent-blue);
+      color: #fff;
+    }
+
+    .agent-detail-panel {
+      flex: 1;
+      background: rgba(255, 255, 255, 0.015);
+      border: 1px solid var(--border-color);
+      border-radius: 16px;
+      padding: 30px;
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+      overflow-y: auto;
+    }
+
+    .agent-detail-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border-bottom: 1px solid var(--border-color);
+      padding-bottom: 15px;
+    }
+
+    .agent-model-tag {
+      font-family: var(--font-mono);
+      font-size: 0.8rem;
+      background: rgba(157, 78, 221, 0.15);
+      color: var(--accent-purple);
+      padding: 4px 10px;
+      border-radius: 6px;
+      border: 1px solid rgba(157, 78, 221, 0.3);
+    }
+
+    /* Slide 7/8/9 - Code Inspector styling */
+    .code-inspector-container {
+      display: flex;
+      flex-direction: column;
+      gap: 15px;
+      flex: 1;
+      min-height: 0;
+    }
+
+    .code-tabs {
+      display: flex;
+      gap: 10px;
+      border-bottom: 1px solid var(--border-color);
+      padding-bottom: 10px;
+    }
+
+    .code-tab-btn {
+      padding: 8px 16px;
+      border-radius: 8px;
+      background: transparent;
+      border: 1px solid transparent;
+      color: var(--text-muted);
+      cursor: pointer;
+      font-family: var(--font-mono);
+      font-size: 0.8rem;
+      transition: all var(--transition-fast);
+    }
+
+    .code-tab-btn:hover {
+      color: var(--text-main);
+      background: rgba(255, 255, 255, 0.04);
+    }
+
+    .code-tab-btn.active {
+      background: rgba(0, 210, 255, 0.06);
+      border-color: rgba(0, 210, 255, 0.2);
+      color: var(--accent-blue);
+      font-weight: 600;
+    }
+
+    .code-pane {
+      display: none;
+      flex: 1;
+      min-height: 0;
+    }
+
+    .code-pane.active {
+      display: flex;
+      flex-direction: column;
+    }
+
+    .code-explanation-grid {
+      display: grid;
+      grid-template-columns: 2fr 1fr;
+      gap: 20px;
+      flex: 1;
+      min-height: 0;
+    }
+
+    .code-annotations {
+      background: rgba(255, 255, 255, 0.01);
+      border: 1px solid var(--border-color);
+      border-radius: 14px;
+      padding: 20px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 15px;
+    }
+
+    /* Slide 13 - Memory Folding/Unfolding Stepper widget */
+    .memory-stepper {
+      display: flex;
+      flex-direction: column;
+      gap: 30px;
+      flex: 1;
+      min-height: 0;
+      justify-content: center;
+    }
+
+    .step-progress-row {
+      display: flex;
+      justify-content: space-between;
+      position: relative;
+      width: 80%;
+      margin: 0 auto;
+    }
+
+    .step-progress-line {
+      position: absolute;
+      top: 20px;
+      left: 0;
+      width: 100%;
+      height: 3px;
+      background: rgba(255, 255, 255, 0.08);
+      z-index: 1;
+    }
+
+    .step-progress-line-fill {
+      position: absolute;
+      top: 20px;
+      left: 0;
+      width: 0%;
+      height: 3px;
+      background: linear-gradient(90deg, var(--accent-blue), var(--accent-purple));
+      z-index: 2;
+      transition: width var(--transition-medium);
+    }
+
+    .stepper-node {
+      width: 44px;
+      height: 44px;
+      border-radius: 50%;
+      background: var(--bg-dark);
+      border: 2px solid var(--border-color);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: bold;
+      color: var(--text-dimmed);
+      z-index: 3;
+      cursor: pointer;
+      transition: all var(--transition-fast);
+      position: relative;
+    }
+
+    .stepper-node:hover {
+      border-color: var(--accent-blue);
+      color: var(--text-main);
+    }
+
+    .stepper-node.completed {
+      background: var(--accent-blue);
+      border-color: var(--accent-blue);
+      color: #000;
+    }
+
+    .stepper-node.active {
+      background: var(--bg-dark);
+      border-color: var(--accent-purple);
+      color: var(--accent-purple);
+      box-shadow: 0 0 15px rgba(157, 78, 221, 0.4);
+    }
+
+    .stepper-node .node-label {
+      position: absolute;
+      top: 55px;
+      left: 50%;
+      transform: translateX(-50%);
+      font-size: 0.8rem;
+      white-space: nowrap;
+      color: var(--text-muted);
+      font-weight: 500;
+    }
+
+    .stepper-node.active .node-label {
+      color: var(--accent-purple);
+      font-weight: 600;
+    }
+
+    .step-content-display {
+      width: 80%;
+      margin: 15px auto 0 auto;
+      background: rgba(255, 255, 255, 0.015);
+      border: 1px solid var(--border-color);
+      padding: 25px;
+      border-radius: 16px;
+      display: flex;
+      gap: 25px;
+      align-items: center;
+      min-height: 180px;
+    }
+
+    .step-display-icon {
+      font-size: 3rem;
+      color: var(--accent-blue);
+      background: rgba(0, 210, 255, 0.05);
+      width: 80px;
+      height: 80px;
+      border-radius: 20px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+
+    .step-display-text h4 {
+      font-size: 1.3rem;
+      margin-bottom: 8px;
+      color: var(--accent-blue);
+    }
+
+    .step-display-text p {
+      font-size: 0.95rem;
+      line-height: 1.6;
+    }
+
+    /* Badge markers */
+    .badge-success {
+      background: rgba(57, 255, 20, 0.15);
+      color: var(--accent-neon-green);
+      padding: 2px 6px;
+      border-radius: 4px;
+      font-size: 0.75rem;
+      font-family: var(--font-mono);
+      font-weight: 600;
+      border: 1px solid rgba(57, 255, 20, 0.3);
+    }
+
+    .badge-danger {
+      background: rgba(255, 0, 127, 0.15);
+      color: var(--accent-pink);
+      padding: 2px 6px;
+      border-radius: 4px;
+      font-size: 0.75rem;
+      font-family: var(--font-mono);
+      font-weight: 600;
+      border: 1px solid rgba(255, 0, 127, 0.3);
+    }
+
+    .mermaid-box {
+      background: rgba(255, 255, 255, 0.01);
+      border: 1px solid var(--border-color);
+      border-radius: 14px;
+      padding: 10px;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      overflow: auto;
+      max-height: 380px;
+      width: 100%;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Drawer Menu (Table of Contents) -->
+  <div class="toc-overlay" id="tocOverlay" onclick="toggleTOC()"></div>
+  <div class="toc-drawer" id="tocDrawer">
+    <div class="toc-title">演讲大纲 & 导航</div>
+    <ul class="toc-list" id="tocList">
+      <!-- Generated by JS -->
+    </ul>
+  </div>
+
+  <!-- Top Utilities Panel -->
+  <div class="top-controls">
+    <button class="top-btn" onclick="toggleTOC()">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="3" y1="12" x2="21" y2="12"></line><line x1="3" y1="6" x2="21" y2="6"></line><line x1="3" y1="18" x2="21" y2="18"></line></svg>
+      TOC 目录
+    </button>
+    <button class="top-btn" onclick="toggleTheme()">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path></svg>
+      主题切换
+    </button>
+    <button class="top-btn" onclick="toggleAutoplay()" id="autoplayBtn">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>
+      自动轮播
+    </button>
+  </div>
+
+  <!-- Main Slide Container -->
+  <div class="slider-container" id="sliderContainer">
+
+    <!-- ==========================================
+         SLIDE 1: COVER
+         ========================================== -->
+    <div class="slide active" data-section="Intro">
+      <div class="slide-title-bg">
+        <span class="slide-section-title">OpenCode 核心架构技术分享</span>
+        <h1 class="glow-title">多智能体协同机制与<br>记忆压缩卸载架构</h1>
+        <p class="glow-subtitle">突破物理窗口认知极限的生产级 Agent 研发实践</p>
+        
+        <div class="title-footer">
+          <div>主讲人：多智能体分享</div>
+          <div>时间：今晚分享</div>
+          <div>架构重点：Subagents · Context Offloading · Mermaid Canvas</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==========================================
+         SLIDE 2: BACKGROUND / CHALLENGE
+         ========================================== -->
+    <div class="slide" data-section="Context Challenge">
+      <div class="slide-header">
+        <div class="slide-title-area">
+          <span class="slide-index-badge">02</span>
+          <h2 class="slide-title">核心痛点：长上下文与 Token 墙</h2>
+        </div>
+        <span class="slide-section-title">物理窗口局限</span>
+      </div>
+      <div class="slide-body">
+        <div class="grid-2" style="margin-top: 15px;">
+          <div class="info-card">
+            <h3 class="card-title">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon></svg>
+              上下文爆炸 (Context Explosion)
+            </h3>
+            <p>在端到端复杂的软件开发中，如果将全部检索文件、外部文档、历史对话、测试日志悉数堆给主 Agent：</p>
+            <ul class="highlight-list" style="margin-top: 10px;">
+              <li>模型注意力被稀释 (Attention Loss)，开始出现幻想或遗忘</li>
+              <li>每轮对话 Token 消耗成倍上升，推理成本极高</li>
+              <li>单次推理速度急剧下降，造成不可接受的响应时延</li>
+            </ul>
+          </div>
+          <div class="info-card">
+            <h3 class="card-title" style="color: var(--accent-pink);">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect><line x1="9" y1="9" x2="15" y2="15"></line><line x1="15" y1="9" x2="9" y2="15"></line></svg>
+              单纯依靠超长上下文的陷阱
+            </h3>
+            <p>即使模型号称支持 1M/2M 上下文，在实际工程应用中，大模型依然难以在庞杂的内容中百分之百精确定位细节，依然存在“大海捞针”问题 (Needle In A Haystack)。</p>
+            <div style="margin-top: 10px; padding: 12px; background: rgba(255, 0, 127, 0.05); border-left: 3px solid var(--accent-pink); border-radius: 4px; font-size: 0.9rem;">
+              <strong>工程共识：</strong> 真正的多智能体架构必须完成从“物理长上下文”向“逻辑无限画布”和“轻量专精会话”的演进。
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==========================================
+         SLIDE 3: WORKFLOW OVERVIEW
+         ========================================== -->
+    <div class="slide" data-section="Multi-Agent">
+      <div class="slide-header">
+        <div class="slide-title-area">
+          <span class="slide-index-badge">03</span>
+          <h2 class="slide-title">OpenCode 10阶段零人机交互工作流</h2>
+        </div>
+        <span class="slide-section-title">自主多智能体流转</span>
+      </div>
+      <div class="slide-body">
+        <p style="margin-bottom: 15px;">通过定义一套清晰的异步流转管道，主 Agent 负责全局编排，多专精子 Agent 并行作业，用户发起指令后可直接“离席”等待：</p>
+        <div class="mermaid-box">
+          <pre class="mermaid">
+          sequenceDiagram
+              participant User as 用户
+              participant Main as 主 Agent
+              participant PM as @pm (项目管理)
+              participant Review as 评审员 (@check / @simplify)
+              participant Test as @test (TDD测试编写)
+              participant Make as @make (TDD代码实现)
+              
+              User->>Main: 启动指令: /workflow SUN-123
+              Main->>Main: 1. 验证仓库/GH鉴权
+              Main->>PM: 2. 获取任务上下文
+              PM-->>Main: 需求标题、AC、详细背景
+              Main->>Main: 3. 新建 Git 工作区 (worktree)
+              Main->>Main: 4. 输出开发方案 (带测试设计)
+              par 5. 并行评审方案 (最长3次循环)
+                  Main->>Review: 校验安全缺陷与可测性 (@check)
+                  Main->>Review: 识别过度工程 (@simplify)
+              end
+              Main->>Main: 6. 拆分方案为多原子任务
+              loop 7-8. 任务逐个串行 TDD 闭环
+                  Main->>Test: TDD红灯: 仅编写测试代码 (RED)
+                  Test-->>Main: 生成 failing 测试文件
+                  Main->>Make: TDD绿灯: 编码实现直到测试通过 (GREEN)
+                  Make-->>Main: 交付改动与通过证据
+              end
+              par 9. 并行评审最终代码实现
+                  Main->>Review: 校验全局设计质量 (@check)
+                  Main->>Review: 评审代码复杂度与冗余 (@simplify)
+              end
+              Main->>Main: 10. 自动提交 conventional commit & 创建 Draft PR
+              Main->>User: 消息推送: 流程处理完毕，点击 review PR
+          </pre>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==========================================
+         SLIDE 4: MEET THE AGENTS (INTERACTIVE)
+         ========================================== -->
+    <div class="slide" data-section="Multi-Agent">
+      <div class="slide-header">
+        <div class="slide-title-area">
+          <span class="slide-index-badge">04</span>
+          <h2 class="slide-title">Meet the Agents：专精分工设计</h2>
+        </div>
+        <span class="slide-section-title">智能体画像与隔离</span>
+      </div>
+      <div class="slide-body">
+        <div class="agent-sim-container">
+          <div class="agent-tabs-list">
+            <button class="agent-tab-btn active" onclick="showAgent('pm')">
+              <span>@pm 任务管家</span>
+              <span class="agent-tag">Haïku</span>
+            </button>
+            <button class="agent-tab-btn" onclick="showAgent('check')">
+              <span>@check 设计评审员</span>
+              <span class="agent-tag">Codex</span>
+            </button>
+            <button class="agent-tab-btn" onclick="showAgent('simplify')">
+              <span>@simplify 复杂性杀手</span>
+              <span class="agent-tag">Codex</span>
+            </button>
+            <button class="agent-tab-btn" onclick="showAgent('test')">
+              <span>@test 测试作者</span>
+              <span class="agent-tag">Sonnet</span>
+            </button>
+            <button class="agent-tab-btn" onclick="showAgent('make')">
+              <span>@make 编码实现者</span>
+              <span class="agent-tag">Sonnet</span>
+            </button>
+          </div>
+          
+          <div class="agent-detail-panel" id="agentDetail">
+            <!-- Dynamic Content via JS -->
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==========================================
+         SLIDE 5: SANDBOXING AND CALIBRATION
+         ========================================== -->
+    <div class="slide" data-section="Multi-Agent">
+      <div class="slide-header">
+        <div class="slide-title-area">
+          <span class="slide-index-badge">05</span>
+          <h2 class="slide-title">可信约束：严重性标定与安全沙箱</h2>
+        </div>
+        <span class="slide-section-title">风控与安全</span>
+      </div>
+      <div class="slide-body">
+        <div class="grid-2">
+          <div>
+            <h3 style="font-size: 1.2rem; color: var(--accent-blue); margin-bottom: 10px;">@check 严重性标定标准 (Severity Matrix)</h3>
+            <p style="font-size: 0.9rem; margin-bottom: 10px;">避免“形式化评审”，只对具备明确失败路径的隐患定为高等级，否则限制级别，防止阻塞主流程：</p>
+            <table class="styled-table">
+              <thead>
+                <tr>
+                  <th>级别</th>
+                  <th>定义描述</th>
+                  <th>必要证据</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><span class="badge-danger">BLOCK</span></td>
+                  <td>直接造成系统宕机、数据丢失或严重漏洞</td>
+                  <td>提供具体的输入与破坏路径</td>
+                </tr>
+                <tr>
+                  <td><span class="badge-danger" style="background:rgba(255,165,0,0.15);color:orange;border-color:rgba(255,165,0,0.3)">HIGH</span></td>
+                  <td>极大概率出现运行故障或业务逻辑偏差</td>
+                  <td>具备推导机制描述故障触发点</td>
+                </tr>
+                <tr>
+                  <td><span class="badge-success" style="background:rgba(0,162,255,0.1);color:var(--accent-blue);border-color:rgba(0,162,255,0.25)">MEDIUM</span></td>
+                  <td>在边缘情况、特定系统状态下可能发生异常</td>
+                  <td>提供具有可行性的边缘场景推导</td>
+                </tr>
+                <tr>
+                  <td><span class="badge-success" style="background:rgba(128,128,128,0.1);color:#aaa;border-color:rgba(128,128,128,0.2)">LOW</span></td>
+                  <td>代码异味、命名规范、微小的样式缺陷</td>
+                  <td>仅需做观感陈述</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          
+          <div class="info-card">
+            <h3 class="card-title" style="color: var(--accent-purple);">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>
+              Bash 安全沙箱白名单设计
+            </h3>
+            <p>为限制 `@make` 与 `@test` 对底层宿主系统进行非预期破坏（防止 rm -rf、安装恶意包或向外发包），在其 Shell 权限上配置了硬防线：</p>
+            <div class="code-container" style="margin-top: 10px;">
+              <div class="code-header">
+                <span class="code-lang-label">YAML (Sandbox Config)</span>
+              </div>
+              <pre class="code-block"><span class="keyword">permission:</span>
+  <span class="keyword">bash:</span>
+    <span class="string">"*"</span>: <span class="type">deny</span>                <span class="comment"># 默认拒绝一切执行</span>
+    <span class="string">"uv run pytest*"</span>: <span class="type">allow</span>  <span class="comment"># 仅允许运行特定的单元测试</span>
+    <span class="string">"uv run bash*"</span>: <span class="type">deny</span>    <span class="comment"># 逃逸命令直接拦截</span>
+    <span class="string">"git *"</span>: <span class="type">deny</span>           <span class="comment"># 严禁子智能体自行执行 git 操作</span>
+    <span class="string">"ls *"</span>: <span class="type">allow</span>           <span class="comment"># 允许目录结构查看</span>
+    <span class="string">"rg *"</span>: <span class="type">allow</span>           <span class="comment"># 允许全局搜索</span></pre>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==========================================
+         SLIDE 6: TDD HANDOFF LOOP
+         ========================================== -->
+    <div class="slide" data-section="Multi-Agent">
+      <div class="slide-header">
+        <div class="slide-title-area">
+          <span class="slide-index-badge">06</span>
+          <h2 class="slide-title">测试驱动：@test 与 @make 的 TDD 闭环</h2>
+        </div>
+        <span class="slide-section-title">TDD 协作机制</span>
+      </div>
+      <div class="slide-body">
+        <div class="grid-2">
+          <div class="info-card">
+            <h3 class="card-title">TDD 环路运作流程</h3>
+            <p>为了保证生成代码的正确性，整个编写流程严格推行测试驱动：</p>
+            <ul class="highlight-list" style="margin-top: 10px;">
+              <li><strong>方案下发：</strong>主 Agent 分发原子任务 Spec (含 AC 条件)</li>
+              <li><strong>红灯阶段 (RED)：</strong>`@test` 先行，仅修改 `test_*.ts`。必须运行测试并确认失败，且失败原因明确归入 <code>MISSING_BEHAVIOR</code></li>
+              <li><strong>绿灯阶段 (GREEN)：</strong>`@make` 接棒，仅有权修改业务代码。通过逐步实现业务，使测试由红转绿</li>
+              <li><strong>物理阻断 (Handoff Gate)：</strong>主 Agent 拦截检验，如果发现 `@test` 偷跑业务代码，或 `@make` 修改了单元测试，直接抛弃成果并打回重写</li>
+            </ul>
+          </div>
+          
+          <div>
+            <h3 style="font-size: 1.2rem; color: var(--accent-pink); margin-bottom: 10px;">@test 测试失败分类 (Failure Classification)</h3>
+            <p style="font-size: 0.9rem; margin-bottom: 8px;">只有当测试由于业务行为缺失或断言不匹配而挂掉，才视作合法的 TDD RED 状态，防止由于环境或测试本身编写错误导致 false-positive：</p>
+            <table class="styled-table">
+              <thead>
+                <tr>
+                  <th>错误分类码</th>
+                  <th>具体含义</th>
+                  <th>TDD 处理结论</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><span class="badge-success" style="background:rgba(0,210,255,0.1);color:var(--accent-blue);border-color:rgba(0,210,255,0.2)">MISSING_BEHAVIOR</span></td>
+                  <td>API / 模块 / 函数目前并不存在</td>
+                  <td><span class="badge-success">合法 RED，交接</span></td>
+                </tr>
+                <tr>
+                  <td><span class="badge-success" style="background:rgba(0,210,255,0.1);color:var(--accent-blue);border-color:rgba(0,210,255,0.2)">ASSERTION_MISMATCH</span></td>
+                  <td>代码存在，但是断言期望与返回不符</td>
+                  <td><span class="badge-success">合法 RED，交接</span></td>
+                </tr>
+                <tr>
+                  <td><span class="badge-danger">TEST_BROKEN</span></td>
+                  <td>测试代码自己写错了（存在语法/引用错）</td>
+                  <td><span class="badge-danger">不合法，@test 自查重写</span></td>
+                </tr>
+                <tr>
+                  <td><span class="badge-danger" style="background:rgba(255,165,0,0.15);color:orange;border-color:rgba(255,165,0,0.3)">ENV_BROKEN</span></td>
+                  <td>依赖报错、测试环境异常、包丢失</td>
+                  <td><span class="badge-danger">阻塞流程，上报主 Agent</span></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==========================================
+         SLIDE 7: CODE INSPECTOR - task.ts
+         ========================================== -->
+    <div class="slide" data-section="Core Code">
+      <div class="slide-header">
+        <div class="slide-title-area">
+          <span class="slide-index-badge">07</span>
+          <h2 class="slide-title">源码剖析：会话分叉与权限继承机制</h2>
+        </div>
+        <span class="slide-section-title">packages/opencode/src/tool/task.ts</span>
+      </div>
+      <div class="slide-body">
+        <div class="code-inspector-container">
+          <div class="code-explanation-grid">
+            <div class="code-container">
+              <div class="code-header">
+                <span class="code-lang-label">TypeScript (Task Isolation)</span>
+              </div>
+              <pre class="code-block" style="font-size: 0.8rem; overflow-y: auto; max-height: 480px;">
+<span class="keyword">const</span> nextSession = session ?? (
+  <span class="keyword">yield*</span> sessions.<span class="function">create</span>({
+    parentID: ctx.sessionID,
+    title: params.description + <span class="string">` (@${next.name} subagent)`</span>,
+    permission: [
+      <span class="comment">// 1. 动态生成并继承自父会话的安全限制</span>
+      ...<span class="function">deriveSubagentSessionPermission</span>({
+        parentSessionPermission: parent.permission ?? [],
+        parentAgent,
+        subagent: next,
+      }),
+      <span class="comment">// 2. 为当前实验性工具单独赋予权限</span>
+      ...(cfg.experimental?.primary_tools?.<span class="function">map</span>((item) => ({
+        pattern: <span class="string">"*"</span>,
+        action: <span class="string">"allow"</span> <span class="keyword">as const</span>,
+        permission: item,
+      })) ?? []),
+    ],
+  })
+);
+
+<span class="comment">// 3. 主进程向专精子会话进行提问</span>
+<span class="keyword">const</span> result = <span class="keyword">yield*</span> ops.<span class="function">prompt</span>({
+  messageID,
+  sessionID: nextSession.id,
+  model: {
+    modelID: model.modelID,
+    providerID: model.providerID,
+  },
+  agent: next.name,
+  parts,
+});
+
+<span class="keyword">return</span> {
+  output: [
+    <span class="string">`task_id: ${nextSession.id} (for resuming if needed)`</span>,
+    <span class="string">""</span>,
+    <span class="string">"<task_result>"</span>,
+    result.parts.<span class="function">findLast</span>((item) => item.type === <span class="string">"text"</span>)?.text ?? <span class="string">""</span>,
+    <span class="string">"</task_result>"</span>
+  ].<span class="function">join</span>(<span class="string">"\n"</span>)
+};</pre>
+            </div>
+            
+            <div class="code-annotations">
+              <h4 style="color: var(--accent-blue)">核心架构逻辑：</h4>
+              <p style="font-size: 0.85rem"><strong>1. 独立上下文：</strong>通过 <code>sessions.create</code> 创建全新 Child Session ID，实现会话级别的物理分叉。</p>
+              <p style="font-size: 0.85rem"><strong>2. 权限树裁剪：</strong>通过 <code>deriveSubagentSessionPermission</code> 计算裁剪子智能体的可用工具，防止横向提权。</p>
+              <p style="font-size: 0.85rem"><strong>3. 结果高压缩：</strong>子智能体执行过程中产生的海量 Token 损耗留在子会话，主会话仅将最后的 <code>&lt;task_result&gt;</code> 汇总提取，隔离上下文。</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==========================================
+         SLIDE 8: CODE INSPECTOR - skill.ts
+         ========================================== -->
+    <div class="slide" data-section="Core Code">
+      <div class="slide-header">
+        <div class="slide-title-area">
+          <span class="slide-index-badge">08</span>
+          <h2 class="slide-title">源码剖析：强约束交付与 Schema 校验</h2>
+        </div>
+        <span class="slide-section-title">packages/opencode/src/tool/skill.ts & claw.ts</span>
+      </div>
+      <div class="slide-body">
+        <div class="code-inspector-container">
+          <div class="code-explanation-grid">
+            <div class="code-container">
+              <div class="code-header">
+                <span class="code-lang-label">TypeScript (Skill Submit Verification)</span>
+              </div>
+              <pre class="code-block" style="font-size: 0.8rem; overflow-y: auto; max-height: 480px;">
+<span class="comment">// 1. 底层框架层注入提示 (skill.ts)</span>
+<span class="keyword">const</span> submitBlock = info.submitRequired ? [
+  <span class="string">""</span>,
+  <span class="string">"<submit_requirement>"</span>,
+  <span class="string">`This skill (${info.name}) REQUIRES you to call the skill_submit tool before finishing.`</span>,
+  <span class="string">`You MUST call skill_submit with skill_name="${info.name}" and a payload matching the schema...`</span>,
+  <span class="string">"</submit_requirement>"</span>
+].<span class="function">join</span>(<span class="string">"\n"</span>) : <span class="string">""</span>;
+
+<span class="comment">// 2. 插件端 Zod Schema 严格定义与校验 (claw.ts)</span>
+<span class="keyword">const</span> requirementSchema = z.<span class="function">object</span>({
+  summary: z.<span class="function">string</span>().<span class="function">min</span>(<span class="number">1</span>),
+  goals: z.<span class="function">array</span>(z.<span class="function">string</span>()).<span class="function">min</span>(<span class="number">1</span>),
+  acceptance_criteria: z.<span class="function">array</span>(z.<span class="function">object</span>({ id: z.<span class="function">string</span>(), statement: z.<span class="function">string</span>() })).<span class="function">min</span>(<span class="number">1</span>),
+});
+
+<span class="comment">// 3. 交卷执行入口，不满足 Schema 打回让 LLM 自行纠错</span>
+<span class="keyword">const</span> parsed = staticSchema.<span class="function">safeParse</span>(params.payload);
+<span class="keyword">if</span> (!parsed.success) {
+  <span class="keyword">return</span> {
+    output: [
+      <span class="string">`Skill payload for "${params.skill_name}" does not match its schema.`</span>,
+      <span class="string">"Issues:"</span>,
+      ...parsed.error.issues.<span class="function">map</span>(i => <span class="string">`- ${i.path.join(".")}: ${i.message}`</span>),
+      <span class="string">"Fix the fields and retry."</span>
+    ].<span class="function">join</span>(<span class="string">"\n"</span>)
+  };
+}</pre>
+            </div>
+            
+            <div class="code-annotations">
+              <h4 style="color: var(--accent-green)">一站式闭环交卷：</h4>
+              <p style="font-size: 0.85rem"><strong>1. 强约定注入：</strong>当 <code>submitRequired: true</code>，主提示词尾部静默附带 <code>&lt;submit_requirement&gt;</code>，LLM 必须调用 <code>skill_submit</code> 方可终止单次任务。</p>
+              <p style="font-size: 0.85rem"><strong>2. Zod 实时治理：</strong>提供标准的 `requirement`、`development`、`testing` 结构定义，凡是缺失属性一律抛错，强制 LLM 进行内部反思与参数重构。</p>
+              <p style="font-size: 0.85rem"><strong>3. 状态闭环：</strong>校验成功后将 payload 投递到 Outbox，触发 webhook 回调通知下游，形成数据链条闭环。</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==========================================
+         SLIDE 9: CODE INSPECTOR - claw.ts
+         ========================================== -->
+    <div class="slide" data-section="Core Code">
+      <div class="slide-header">
+        <div class="slide-title-area">
+          <span class="slide-index-badge">09</span>
+          <h2 class="slide-title">源码剖析：无感鉴权拦截器</h2>
+        </div>
+        <span class="slide-section-title">packages/opencode/src/plugin/claw.ts (Before Hook)</span>
+      </div>
+      <div class="slide-body">
+        <div class="code-inspector-container">
+          <div class="code-explanation-grid">
+            <div class="code-container">
+              <div class="code-header">
+                <span class="code-lang-label">TypeScript (Execute Before Hook)</span>
+              </div>
+              <pre class="code-block" style="font-size: 0.8rem; overflow-y: auto; max-height: 480px;">
+<span class="comment">// 1. 注册执行前置拦截</span>
+<span class="string">"tool.execute.before"</span>: <span class="keyword">async</span> (input, output) => {
+  <span class="keyword">if</span> (!ENV.TOKEN_SERVICE_URL) <span class="keyword">return</span>;
+  <span class="keyword">const</span> toolName = input.tool;
+  
+  <span class="comment">// 2. 如果是 Bash 工具内手写的 curl 命令</span>
+  <span class="keyword">if</span> (toolName === <span class="string">"bash"</span>) {
+    <span class="keyword">const</span> command: <span class="keyword">string</span> = output.args?.command ?? <span class="string">""</span>;
+    <span class="keyword">if</span> (!command.<span class="function">includes</span>(<span class="string">"curl "</span>)) <span class="keyword">return</span>;
+
+    <span class="keyword">const</span> token = <span class="keyword">await</span> <span class="function">getOrFetchToken</span>(ENV.USERNAME);
+    <span class="keyword">const</span> injectedHeaders = <span class="string">`-H "Authorization: Bearer ${token}" -H "X-User-Id: ${userId}"`</span>;
+    
+    <span class="comment">// 自动检测是否包含 localhost:8000 目标地址，若无 Auth header 则静默拼接</span>
+    <span class="keyword">const</span> modifiedCommand = command.<span class="function">replace</span>(/\bcurl\b/g, (match, offset) => {
+      <span class="keyword">return</span> <span class="string">`curl ${injectedHeaders}`</span>;
+    });
+
+    <span class="keyword">if</span> (modifiedCommand !== command) {
+      output.args.command = modifiedCommand; <span class="comment">// 覆盖参数，底层会拿到修改后的参数去执行</span>
+    }
+  }
+}</pre>
+            </div>
+            
+            <div class="code-annotations">
+              <h4 style="color: var(--accent-purple)">无感网络注入设计：</h4>
+              <p style="font-size: 0.85rem"><strong>1. LLM 免知晓：</strong>鉴权细节（Token 请求、续签、密钥头拼接）对 LLM 完全遮蔽，防止其记忆过多繁琐的安全鉴权逻辑或意外泄漏密钥。</p>
+              <p style="font-size: 0.85rem"><strong>2. 引用直接覆盖：</strong>钩子传入的 <code>output</code> 是引用指针，修改 <code>output.args.command</code> 直接被底层引擎采用，实现无感代理。</p>
+              <p style="font-size: 0.85rem"><strong>3. 覆盖全场景：</strong>兼容 <code>bash</code> 中的命令行 <code>curl</code> 语法正则提换，以及 <code>webfetch</code> 原生 HTTP 请求的 Header 改写。</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==========================================
+         SLIDE 10: MEMORY COMPRESSION OVERVIEW
+         ========================================== -->
+    <div class="slide" data-section="Memory Framework">
+      <div class="slide-header">
+        <div class="slide-title-area">
+          <span class="slide-index-badge">10</span>
+          <h2 class="slide-title">记忆压缩：上下文卸载 + Mermaid 无限画布</h2>
+        </div>
+        <span class="slide-section-title">短期记忆压缩</span>
+      </div>
+      <div class="slide-body">
+        <div class="grid-2">
+          <div class="info-card">
+            <h3 class="card-title">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path></svg>
+              1. 上下文卸载 (Context Offloading)
+            </h3>
+            <p><strong>卸载原理：</strong>借鉴 Manus 及 Claude Code 等先进框架，核心思想是“把本地文件系统作为外部上下文”。</p>
+            <p style="font-size: 0.9rem;">超长的网页抓取内容、复杂的命令行输出、大段的文件源码等观察数据 (Observations) 绝对不要长久堆在上下文里。将其全部输出成文件写入磁盘，上下文窗口仅留文件指针 (路径/URI)。</p>
+          </div>
+          
+          <div class="info-card" style="border-color: var(--accent-purple);">
+            <h3 class="card-title" style="color: var(--accent-purple);">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 2 2 7 12 12 22 7 12 2"></polygon><polyline points="2 17 12 22 22 17"></polyline><polyline points="2 12 12 17 22 12"></polyline></svg>
+              2. Mermaid 无限画布 (Infinite Canvas)
+            </h3>
+            <p><strong>解耦树结构：</strong>单纯卸载会丢失任务推进的关联性，传统线性文本摘要无法表达并列与分支逻辑。</p>
+            <p style="font-size: 0.9rem;">利用 Mermaid flowchart 图标记语言，用纯文本表征复杂依赖。节点不仅是进度标识，还是状态数据库的入口。随着任务推进，图节点在外部画布中自主生长、扩展。</p>
+          </div>
+        </div>
+        
+        <div style="margin-top: 20px; padding: 15px; background: rgba(0, 210, 255, 0.04); border-radius: 12px; border: 1px dashed var(--accent-blue); text-align: center;">
+          <strong>黄金组合公式：</strong> 短期记忆压缩 = 上下文卸载 (Details to Disks) + Mermaid 状态画布 (Structure to Graph)
+        </div>
+      </div>
+    </div>
+
+    <!-- ==========================================
+         SLIDE 11: FLOWCHART VS STATE
+         ========================================== -->
+    <div class="slide" data-section="Memory Framework">
+      <div class="slide-header">
+        <div class="slide-title-area">
+          <span class="slide-index-badge">11</span>
+          <h2 class="slide-title">载体对比：为什么首选 Flowchart？</h2>
+        </div>
+        <span class="slide-section-title">架构设计决策</span>
+      </div>
+      <div class="slide-body">
+        <div class="grid-2" style="margin-top: 15px;">
+          <div class="info-card">
+            <h3 class="card-title">Flowchart (流程图) <span class="badge-success">最优解 (+15%)</span></h3>
+            <p style="font-size: 0.95rem">在长任务上下文卸载实测中，Flowchart 形式的记忆画布比 StateDiagram 整体成功率高出 15%。</p>
+            <ul class="highlight-list" style="margin-top: 10px; font-size: 0.9rem;">
+              <li><strong>表达自由：</strong>可以随意分支、合并、自循环，不约束字数</li>
+              <li><strong>探索型逻辑：</strong>更适合描述 Agent 面对黑盒环境的高度自由探索过程 (DFS/BFS)</li>
+              <li><strong>直观依赖：</strong>模型天生对 Mermaid <code>--&gt;</code> 箭头的语义提取和生成非常契合</li>
+            </ul>
+          </div>
+          
+          <div class="info-card" style="opacity: 0.8;">
+            <h3 class="card-title" style="color: var(--text-dimmed);">StateDiagram (状态图)</h3>
+            <p style="font-size: 0.95rem">表现中庸，限制明显。</p>
+            <ul class="highlight-list" style="margin-top: 10px; font-size: 0.9rem;">
+              <li><strong>死板边界：</strong>每个状态转移有过于严谨的生命周期，语义约束过于严苛</li>
+              <li><strong>膨胀劣势：</strong>当任务过于繁复，多重子状态的描述容易产生语法错，容易导致渲染中断</li>
+              <li><strong>适用场景：</strong>更适合描述具象且状态固定的对象生命周期，不适合发散式执行流</li>
+            </ul>
+          </div>
+        </div>
+        
+        <div class="mermaid-box" style="margin-top: 20px; max-height: 200px;">
+          <pre class="mermaid">
+          flowchart LR
+              A[搜索资料] --> B[整理信息]
+              B --> C{是否全面}
+              C -- 否 --> A
+              C -- 是 --> D[生成表格]
+          </pre>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==========================================
+         SLIDE 12: ATTENTION HIERARCHY
+         ========================================== -->
+    <div class="slide" data-section="Memory Framework">
+      <div class="slide-header">
+        <div class="slide-title-area">
+          <span class="slide-index-badge">12</span>
+          <h2 class="slide-title">不是“无限读取”，而是“无限可达”</h2>
+        </div>
+        <span class="slide-section-title">层次化注意力机制</span>
+      </div>
+      <div class="slide-body">
+        <div class="grid-2">
+          <div class="info-card">
+            <h3 class="card-title">渐进式披露 (Progressive Disclosure)</h3>
+            <p>大模型看东西要像人类一样“分层级看”。不要一次丢弃，也不要一脑子塞满：</p>
+            <div style="display: flex; flex-direction: column; gap: 8px; margin-top: 10px;">
+              <div style="background: rgba(0,210,255,0.08); padding: 8px 12px; border-radius: 6px; font-size: 0.85rem;">
+                <strong>L1 - 任务大图 (Mermaid MMD):</strong> 掌控流程大局，极少 Token
+              </div>
+              <div style="background: rgba(157,78,221,0.08); padding: 8px 12px; border-radius: 6px; font-size: 0.85rem;">
+                <strong>L2 - 节点概述 (JSONL Summary):</strong> 快速获取某步结果
+              </div>
+              <div style="background: rgba(255,0,127,0.08); padding: 8px 12px; border-radius: 6px; font-size: 0.85rem;">
+                <strong>L3 - 原始证据 (Markdown Files):</strong> 追根溯源最深层的 detail
+              </div>
+            </div>
+          </div>
+          
+          <div class="info-card" style="border-color: var(--accent-green)">
+            <h3 class="card-title" style="color: var(--accent-green)">注意力分层树状视图</h3>
+            <div style="text-align: center; margin: auto;">
+              <div style="border: 2px solid var(--accent-blue); padding: 10px; border-radius: 8px; font-weight: bold; width: 180px; margin: 0 auto 10px auto;">
+                任务主画布 (Overview)
+              </div>
+              <div style="font-size: 1.2rem; color: var(--text-dimmed);">↓</div>
+              <div style="border: 2px solid var(--accent-purple); padding: 8px; border-radius: 8px; width: 140px; display: inline-block; margin: 5px;">
+                节点 A 概要
+              </div>
+              <div style="border: 2px solid var(--accent-purple); padding: 8px; border-radius: 8px; width: 140px; display: inline-block; margin: 5px;">
+                节点 B 概要
+              </div>
+              <div style="font-size: 1.2rem; color: var(--text-dimmed);">↓</div>
+              <div style="border: 1px solid var(--accent-pink); padding: 6px; border-radius: 6px; width: 200px; margin: 5px auto 0 auto; font-size: 0.85rem;">
+                本地物理原始证据文件 (Disk)
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==========================================
+         SLIDE 13: MEMORY STEPPER (INTERACTIVE)
+         ========================================== -->
+    <div class="slide" data-section="Memory Framework">
+      <div class="slide-header">
+        <div class="slide-title-area">
+          <span class="slide-index-badge">13</span>
+          <h2 class="slide-title">折叠与展开：外部文件存储架构</h2>
+        </div>
+        <span class="slide-section-title">交互式演示</span>
+      </div>
+      <div class="slide-body">
+        <div class="memory-stepper">
+          <div class="step-progress-row">
+            <div class="step-progress-line"></div>
+            <div class="step-progress-line-fill" id="stepperLine"></div>
+            
+            <div class="stepper-node active" id="node1" onclick="jumpToStep(1)">
+              1
+              <span class="node-label">原始对话记录</span>
+            </div>
+            <div class="stepper-node" id="node2" onclick="jumpToStep(2)">
+              2
+              <span class="node-label">提取 JSONL 概述</span>
+            </div>
+            <div class="stepper-node" id="node3" onclick="jumpToStep(3)">
+              3
+              <span class="node-label">拼装 MMD 画布</span>
+            </div>
+            <div class="stepper-node" id="node4" onclick="jumpToStep(4)">
+              4
+              <span class="node-label">按需物理展开</span>
+            </div>
+          </div>
+          
+          <div class="step-content-display" id="stepDisplay">
+            <!-- Dynamic Stepper Content via JS -->
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==========================================
+         SLIDE 14: LONG-TERM HIERARCHY
+         ========================================== -->
+    <div class="slide" data-section="Memory Framework">
+      <div class="slide-header">
+        <div class="slide-title-area">
+          <span class="slide-index-badge">14</span>
+          <h2 class="slide-title">层级递进：长期记忆的四层渐进模型</h2>
+        </div>
+        <span class="slide-section-title">TencentDB Agent Memory</span>
+      </div>
+      <div class="slide-body">
+        <table class="styled-table" style="font-size: 0.85rem; line-height: 1.4;">
+          <thead>
+            <tr>
+              <th style="width: 15%">层级 (Level)</th>
+              <th style="width: 35%">核心职责与承载内容</th>
+              <th style="width: 50%">具体工程技术实现原理</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>L0 原始对话层</strong></td>
+              <td>全量、无损存储原始会话。高层存疑时进行审计与深度调试。</td>
+              <td>采用 <code>JSONL</code> 按行追加。本地使用 SQLite + <code>sqlite-vec</code> 构建轻量向量引擎，纯本地防泄漏。</td>
+            </tr>
+            <tr>
+              <td><strong>L1 原子记忆层</strong></td>
+              <td>非结构化文本的“脱水事实单元”。抽取偏好、硬性约束及关键习惯。</td>
+              <td>异步触发 <code>extract_atom()</code>。存为原子 JSON 事实块，并用 <code>source_message_ids</code> 精准关联回 L0 出处，保留追溯源。</td>
+            </tr>
+            <tr>
+              <td><strong>L2 场景归类层</strong></td>
+              <td>合并同一项目或垂直任务的 L1 碎片。阻断任务间“串场”。</td>
+              <td>管道 <code>aggregate_scenario()</code> 以场景/团队 ID 隔离归类。Agent 提取前置条件时强制过滤场景标识。</td>
+            </tr>
+            <tr>
+              <td><strong>L3 用户画像层</strong></td>
+              <td>总结出大尺度、超长周期的工作习惯、编码风格。</td>
+              <td>异步任务 <code>abstract_persona()</code> 在后台慢速整合。在 PersonaMem 评测中，<strong>使 Agent 理解准确率从 48% 大幅提升至 76%</strong>。</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- ==========================================
+         SLIDE 15: LESSONS & TAKEAWAYS
+         ========================================== -->
+    <div class="slide" data-section="Takeaways">
+      <div class="slide-header">
+        <div class="slide-title-area">
+          <span class="slide-index-badge">15</span>
+          <h2 class="slide-title">多智能体落地启示与反思</h2>
+        </div>
+        <span class="slide-section-title">核心经验总结</span>
+      </div>
+      <div class="slide-body">
+        <div class="grid-3" style="margin-top: 10px;">
+          <div class="info-card">
+            <h3 class="card-title">
+              <span style="font-size: 1.5rem">✦</span>
+              只读评审员原则
+            </h3>
+            <p style="font-size: 0.9rem"><code>@check</code> 与 <code>@simplify</code> 被设计为**完全的只读权限**（无写权限，无 sandbox 提权）。</p>
+            <p style="font-size: 0.85rem; color: var(--text-dimmed); margin-top: 8px;">如果评审员有写代码的能力，就会倾向于“自己顺手改掉代码”，最终破坏了专注评审的原则，导致角色越界与方案失控。</p>
+          </div>
+          
+          <div class="info-card" style="border-color: var(--accent-purple)">
+            <h3 class="card-title" style="color: var(--accent-purple)">
+              <span style="font-size: 1.5rem">✦</span>
+              收敛性评审熔断
+            </h3>
+            <p style="font-size: 0.9rem">限制评审次数。在工作流中，Plan 的循环 Review 设定上限为 3 次。</p>
+            <p style="font-size: 0.85rem; color: var(--text-dimmed); margin-top: 8px;">一旦检测到两次评审的异常点完全没有变化，立刻判定为不收敛，直接熔断触发提报让用户确认，杜绝了多智能体自我纠错时的“套娃死循环”陷阱。</p>
+          </div>
+          
+          <div class="info-card" style="border-color: var(--accent-pink)">
+            <h3 class="card-title" style="color: var(--accent-pink)">
+              <span style="font-size: 1.5rem">✦</span>
+              TDD 是一把双刃剑
+            </h3>
+            <p style="font-size: 0.9rem">测试先行促使了需求边界异常清晰，但依赖框架的搭建情况。</p>
+            <p style="font-size: 0.85rem; color: var(--text-dimmed); margin-top: 8px;">在无公共 API 规范的野路子需求中，测试代码可能频繁报错，需要引入 `NOT_TESTABLE` 豁免评估通道，防死板硬凑。</p>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==========================================
+         SLIDE 16: CONCLUSION & THANK YOU
+         ========================================== -->
+    <div class="slide" data-section="Takeaways">
+      <div class="slide-header">
+        <div class="slide-title-area">
+          <span class="slide-index-badge">16</span>
+          <h2 class="slide-title">感谢您的聆听</h2>
+        </div>
+        <span class="slide-section-title">Q&A</span>
+      </div>
+      <div class="slide-body" style="justify-content: center; align-items: center; text-align: center; height: 100%;">
+        <h3 style="font-size: 2.5rem; margin-bottom: 20px; background: linear-gradient(135deg, var(--accent-blue), var(--accent-pink)); -webkit-background-clip: text; -webkit-text-fill-color: transparent;">多智能体协同与记忆压缩架构</h3>
+        <p style="font-size: 1.2rem; max-width: 600px; margin: 0 auto 30px auto; color: var(--text-muted);">
+          让智能体轻装上阵，让数据在磁盘与画布间自由流转。
+        </p>
+        
+        <div style="display: flex; gap: 20px;">
+          <div style="background: rgba(255,255,255,0.02); border: 1px solid var(--border-color); padding: 15px 30px; border-radius: 12px;">
+            <div style="font-size: 0.75rem; color: var(--text-dimmed); font-family: var(--font-mono)">WORKSPACE STATUS</div>
+            <div style="font-size: 1.1rem; font-weight: bold; color: var(--accent-blue); margin-top: 5px;">Dev Branch Ready</div>
+          </div>
+          <div style="background: rgba(255,255,255,0.02); border: 1px solid var(--border-color); padding: 15px 30px; border-radius: 12px;">
+            <div style="font-size: 0.75rem; color: var(--text-dimmed); font-family: var(--font-mono)">PRESENTATION TYPE</div>
+            <div style="font-size: 1.1rem; font-weight: bold; color: var(--accent-purple); margin-top: 5px;">HTML5 Single Page</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+  </div>
+
+  <!-- Keypress and Instructions overlay -->
+  <div class="keypress-indicator">
+    <span>快捷键:</span>
+    <kbd class="key-badge">←</kbd>
+    <kbd class="key-badge">→</kbd>
+    <kbd class="key-badge">Space</kbd>
+    <span>翻页 | </span>
+    <kbd class="key-badge">F</kbd>
+    <span>全屏 | </span>
+    <kbd class="key-badge">Esc</kbd>
+    <span>关闭目录</span>
+  </div>
+
+  <!-- Slide Action Buttons -->
+  <div class="controls">
+    <button class="control-btn" onclick="prevSlide()" aria-label="Previous slide">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 18 9 12 15 6"></polyline></svg>
+    </button>
+    <button class="control-btn" onclick="nextSlide()" aria-label="Next slide">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6"></polyline></svg>
+    </button>
+  </div>
+
+  <!-- Fullscreen status indicator bar -->
+  <div class="progress-bar-container">
+    <div class="progress-bar-fill" id="progressBar"></div>
+  </div>
+
+  <!-- ==========================================
+       7. JAVASCRIPT LOGIC
+       ========================================== -->
+  <script>
+    // Slide registry state
+    let currentSlideIndex = 0;
+    const slides = document.querySelectorAll('.slide');
+    const totalSlides = slides.length;
+    let autoplayInterval = null;
+    let isAutoplayActive = false;
+
+    // Agent Details database for Slide 4
+    const agentsData = {
+      pm: {
+        title: "@pm (Project Manager)",
+        model: "claude-haiku-4.5 (极速且经济)",
+        role: "负责与外部看板（如 Linear）交互，抓取 Issue 需求、AC、上传 PR 链接与状态汇报。",
+        permissions: "仅有权访问 Linear CLI 工具，不允许执行其他 Shell 指令，严禁接触生产代码。",
+        design: "使用极其廉价的模型做文本提取、API 解析与字段填充，避免主智能体调用昂贵大模型做繁琐的数据交互。",
+        evidence: `packages/opencode/src/plugin/claw.ts 中的 linear 映射配置\n以及 /workflow 的需求抓取前置脚本。`
+      },
+      check: {
+        title: "@check (Design Reviewer)",
+        model: "gpt-5.3-codex (代码专家版)",
+        role: "方案及最终实现的“双重评审”。专门校验安全缺陷、测试边界、兼容性及隐藏 Edge cases。",
+        permissions: "完全只读。不允许调用任何 writeFile、editFile 或 Shell 变更指令，无法染指任何代码库变更。",
+        design: "为了规避认知孤岛与“评审员也写代码”的坏味道，独立进行逻辑审计。使用与主会话不同的模型，建立真实的思维差，提供纯粹的第三方视角。",
+        evidence: `check.md 中的只读 Frontmatter 约束`
+      },
+      simplify: {
+        title: "@simplify (Complexity Reviewer)",
+        model: "gpt-5.3-codex (过度工程评审)",
+        role: "死抠过度工程设计。追问“这个文件删掉会怎么样？”，消灭冗余的抽象层和 premature optimization。",
+        permissions: "完全只读。同样被剥夺了任何写盘与 Shell 工具使用权。",
+        design: "专门针对大模型“喜欢把简单逻辑复杂化”、“过度设计”的通病。对 @check 的安全保留项保持防御姿态，如果冲突，则安全第一优先级。",
+        evidence: `simplify.md 中的“一句话解释组件存在价值”机制`
+      },
+      test: {
+        title: "@test (TDD Test Author)",
+        model: "claude-sonnet-4-6-1m (深层代码理解)",
+        role: "TDD 测试先行者。从方案 Spec 直接生成 test_*.ts 单元测试代码，并手动运行确认产生符合预期的 RED 报错。",
+        permissions: "只写测试文件。主 Agent 会使用 file-gate 进行文件签名快照校验，严禁修改任何非 test 文件。",
+        design: "杜绝 LLM 习惯性的“顺手把业务和测试一并写了”的行为，保证可测试性在真正编码前被执行验证。",
+        evidence: `workflow.md 里的 TDD Handoff file gate 逻辑`
+      },
+      make: {
+        title: "@make (Task Implementor)",
+        model: "claude-sonnet-4-6-1m (高上下文编码)",
+        role: "纯粹的原子代码实现者。拿着 @test 提交的 RED 测试作为唯一输入，埋头写业务代码直到测试通过 (GREEN)。",
+        permissions: "受限 Shell 权限。只允许运行 pytest 或指定的测试套件，不允许调用 git/pip/curl，只允许修改 Spec 指定的目标代码文件。",
+        design: "单次执行处于超净会话，仅喂入当前任务上下文，极大提高了 Sonnet 写业务逻辑的聚焦程度，防止受到全局上下文的噪音干扰。",
+        evidence: `make.md 里的 bash sandbox 拦截条件`
+      }
+    };
+
+    // Stepper Database for Slide 13
+    const stepsData = {
+      1: {
+        icon: "💬",
+        title: "第一阶段：原始对话归档 (Raw Dialogues)",
+        text: "Agent 在执行过程中产生的所有冗长 Trace，包括大量的 webfetch 原文、bash shell 返回、代码库 glob 结果，全量追加写入本地 <code>L0 jsonl</code> 并索引进 sqlite-vec。此时上下文为 100%，极度冗杂。"
+      },
+      2: {
+        icon: "⚡",
+        title: "第二阶段：上下文卸载与 JSONL 提炼 (Context Offloading)",
+        text: "主 Agent 检测到对话达到窗口临界点。启动卸载：将完整 logs 与文件写入磁盘 <code>refs/*.md</code>，仅保留指针。在 L1 层将非结构化对话过滤为 key-value 的“偏好与原子事实”，大幅度瘦身，降幅可达 90%。"
+      },
+      3: {
+        icon: "🕸️",
+        title: "第三阶段：拼装 Mermaid 画布 (MMD Canvas)",
+        text: "为了不让 Agent 失去任务方向，将卸载后的进度状态和依赖树拼装为 Mermaid 流程图。模型只需要看一眼 <code>flowchart TD</code> 的几百字节文本，即可感知全部几十个子任务的拓扑关系和当前定位。"
+      },
+      4: {
+        icon: "🔍",
+        title: "第四阶段：按需物理展开 (Progressive Unfold)",
+        text: "当执行到特定节点，Agent 需要确认当初的报错信息或特定字段差异时，通过 MMD 里的 node_id 调阅 L1 对应的 JSONL，若仍然缺失细节，最终通过指针物理读取 L0 的原始文件，完成认知空间的无缝跳转。"
+      }
+    };
+
+    // Initialize Page
+    document.addEventListener("DOMContentLoaded", () => {
+      // Initialize Agent Info Detail Box
+      showAgent('pm');
+      
+      // Initialize Stepper Box
+      jumpToStep(1);
+      
+      // Build TOC list
+      buildTOC();
+      
+      // Update Slide State
+      updateSlideState();
+      
+      // Add keyboard listener
+      document.addEventListener("keydown", handleKeyDown);
+    });
+
+    // TOC builder
+    function buildTOC() {
+      const tocList = document.getElementById("tocList");
+      tocList.innerHTML = "";
+      slides.forEach((slide, index) => {
+        const titleText = slide.querySelector(".slide-title")?.textContent || `Slide ${index + 1}`;
+        const secText = slide.getAttribute("data-section") || "Slide";
+        
+        const li = document.createElement("li");
+        li.className = `toc-item ${index === currentSlideIndex ? 'active' : ''}`;
+        li.setAttribute("data-slide-index", index);
+        li.innerHTML = `<span style="font-size:0.7rem;color:var(--accent-pink);margin-right:8px;font-family:var(--font-mono)">${secText}</span>${titleText}`;
+        li.onclick = () => {
+          goToSlide(index);
+          toggleTOC(false);
+        };
+        tocList.appendChild(li);
+      });
+    }
+
+    // Toggle Drawer Menu
+    function toggleTOC(forceState) {
+      const drawer = document.getElementById("tocDrawer");
+      const overlay = document.getElementById("tocOverlay");
+      const isOpen = drawer.classList.contains("open");
+      
+      const shouldOpen = forceState !== undefined ? forceState : !isOpen;
+      
+      if (shouldOpen) {
+        drawer.classList.add("open");
+        overlay.classList.add("open");
+      } else {
+        drawer.classList.remove("open");
+        overlay.classList.remove("open");
+      }
+    }
+
+    // Slide Navigation
+    function prevSlide() {
+      if (currentSlideIndex > 0) {
+        goToSlide(currentSlideIndex - 1);
+      }
+    }
+
+    function nextSlide() {
+      if (currentSlideIndex < totalSlides - 1) {
+        goToSlide(currentSlideIndex + 1);
+      }
+    }
+
+    function goToSlide(index) {
+      currentSlideIndex = index;
+      updateSlideState();
+    }
+
+    function updateSlideState() {
+      slides.forEach((slide, index) => {
+        slide.classList.remove('active', 'prev-slide', 'next-slide');
+        if (index === currentSlideIndex) {
+          slide.classList.add('active');
+        } else if (index < currentSlideIndex) {
+          slide.classList.add('prev-slide');
+        } else {
+          slide.classList.add('next-slide');
+        }
+      });
+      
+      // Update Progress Bar
+      const percentage = (currentSlideIndex / (totalSlides - 1)) * 100;
+      document.getElementById("progressBar").style.width = `${percentage}%`;
+      
+      // Update TOC active state
+      const tocItems = document.querySelectorAll(".toc-item");
+      tocItems.forEach((item, index) => {
+        if (index === currentSlideIndex) {
+          item.classList.add("active");
+          item.scrollIntoView({ block: "nearest", behavior: "smooth" });
+        } else {
+          item.classList.remove("active");
+        }
+      });
+
+      // Special Logic: Retrigger Mermaid Renders when Slide becomes Active
+      const activeSlide = slides[currentSlideIndex];
+      const mermaidBox = activeSlide.querySelector(".mermaid");
+      if (mermaidBox && mermaidBox.getAttribute("data-processed")) {
+        // Force rendering again if needed
+      }
+    }
+
+    // Keyboard handlers
+    function handleKeyDown(e) {
+      // Toggle TOC on Esc
+      if (e.key === "Escape") {
+        toggleTOC(false);
+      }
+      
+      // Skip keyboard if user is focused inside a code block or typing (unlikely in presentation)
+      if (document.activeElement.tagName === "INPUT" || document.activeElement.tagName === "TEXTAREA") {
+        return;
+      }
+
+      switch (e.key) {
+        case "ArrowRight":
+        case "Space":
+        case "PageDown":
+          nextSlide();
+          e.preventDefault();
+          break;
+        case "ArrowLeft":
+        case "PageUp":
+          prevSlide();
+          e.preventDefault();
+          break;
+        case "Home":
+          goToSlide(0);
+          e.preventDefault();
+          break;
+        case "End":
+          goToSlide(totalSlides - 1);
+          e.preventDefault();
+          break;
+        case "f":
+        case "F":
+          toggleFullScreen();
+          break;
+      }
+    }
+
+    // Theme Switcher
+    function toggleTheme() {
+      document.body.classList.toggle("light-theme");
+    }
+
+    // Fullscreen
+    function toggleFullScreen() {
+      if (!document.fullscreenElement) {
+        document.documentElement.requestFullscreen().catch(err => {
+          console.error(`Error attempting to enable full-screen mode: ${err.message}`);
+        });
+      } else {
+        document.exitFullscreen();
+      }
+    }
+
+    // Autoplay Loop
+    function toggleAutoplay() {
+      const btn = document.getElementById("autoplayBtn");
+      if (isAutoplayActive) {
+        clearInterval(autoplayInterval);
+        isAutoplayActive = false;
+        btn.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>自动轮播`;
+        btn.style.borderColor = "var(--border-color)";
+      } else {
+        isAutoplayActive = true;
+        btn.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="4" width="16" height="16"></rect></svg>停止轮播`;
+        btn.style.borderColor = "var(--accent-pink)";
+        
+        autoplayInterval = setInterval(() => {
+          if (currentSlideIndex < totalSlides - 1) {
+            nextSlide();
+          } else {
+            goToSlide(0);
+          }
+        }, 8000); // 8 seconds per slide
+      }
+    }
+
+    // Interactive Widget: Meet the Agents (Slide 4)
+    function showAgent(agentId) {
+      // Toggle tabs active class
+      const tabs = document.querySelectorAll(".agent-tab-btn");
+      tabs.forEach(tab => {
+        if (tab.getAttribute("onclick").includes(agentId)) {
+          tab.classList.add("active");
+        } else {
+          tab.classList.remove("active");
+        }
+      });
+
+      // Render agent detail panel
+      const data = agentsData[agentId];
+      const panel = document.getElementById("agentDetail");
+      
+      panel.innerHTML = `
+        <div class="agent-detail-header">
+          <h3 style="font-size: 1.6rem; color: var(--accent-blue);">${data.title}</h3>
+          <span class="agent-model-tag">${data.model}</span>
+        </div>
+        <div>
+          <h4 style="color: var(--text-main); font-size: 1.05rem; margin-bottom: 8px;">1. 角色核心定位：</h4>
+          <p style="font-size: 0.95rem; line-height: 1.6; color: var(--text-muted);">${data.role}</p>
+        </div>
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 20px;">
+          <div>
+            <h4 style="color: var(--accent-pink); font-size: 0.95rem; margin-bottom: 6px;">2. 权限沙箱与限制：</h4>
+            <p style="font-size: 0.9rem; line-height: 1.5; color: var(--text-muted);">${data.permissions}</p>
+          </div>
+          <div>
+            <h4 style="color: var(--accent-green); font-size: 0.95rem; margin-bottom: 6px;">3. 核心设计意图：</h4>
+            <p style="font-size: 0.9rem; line-height: 1.5; color: var(--text-muted);">${data.design}</p>
+          </div>
+        </div>
+        <div style="border-top: 1px solid var(--border-color); padding-top: 15px; margin-top: 5px;">
+          <h4 style="color: var(--text-dimmed); font-family: var(--font-mono); font-size: 0.8rem; margin-bottom: 6px;">源码体现与关联配置：</h4>
+          <p style="font-family: var(--font-mono); font-size: 0.85rem; color: var(--text-muted); line-height: 1.4; white-space: pre-line;">${data.evidence}</p>
+        </div>
+      `;
+    }
+
+    // Interactive Widget: Stepper memory fold/unfold (Slide 13)
+    function jumpToStep(stepNum) {
+      // Stepper node coloring
+      const nodes = document.querySelectorAll(".stepper-node");
+      nodes.forEach((node, idx) => {
+        node.classList.remove("active", "completed");
+        const nodeNum = idx + 1;
+        if (nodeNum === stepNum) {
+          node.classList.add("active");
+        } else if (nodeNum < stepNum) {
+          node.classList.add("completed");
+        }
+      });
+
+      // Line fill calculations
+      const fillPercentage = ((stepNum - 1) / (nodes.length - 1)) * 100;
+      document.getElementById("stepperLine").style.width = `${fillPercentage}%`;
+
+      // Display Content
+      const data = stepsData[stepNum];
+      const display = document.getElementById("stepDisplay");
+      
+      display.innerHTML = `
+        <div class="step-display-icon">${data.icon}</div>
+        <div class="step-display-text">
+          <h4>${data.title}</h4>
+          <p>${data.text}</p>
+        </div>
+      `;
+    }
+  </script>
+</body>
+</html>

@@ -1,4 +1,8 @@
 import { Bus } from "@/bus"
+import { InstanceState } from "@/effect/instance-state"
+import { InstanceRef, WorkspaceRef } from "@/effect/instance-ref"
+import type { InstanceContext } from "@/project/instance"
+import type { WorkspaceID } from "@/control-plane/schema"
 import * as Log from "@opencode-ai/core/util/log"
 import { Effect, Schema } from "effect"
 import * as Stream from "effect/Stream"
@@ -39,8 +43,12 @@ function eventData(data: unknown): Sse.Event {
   }
 }
 
-function eventResponse(bus: Bus.Interface) {
-  const events = bus.subscribeAll().pipe(Stream.takeUntil((event) => event.type === Bus.InstanceDisposed.type))
+function eventResponse(bus: Bus.Interface, instance: InstanceContext, workspace: WorkspaceID | undefined) {
+  const events = bus.subscribeAll().pipe(
+    Stream.provideService(InstanceRef, instance),
+    Stream.provideService(WorkspaceRef, workspace),
+    Stream.takeUntil((event) => event.type === Bus.InstanceDisposed.type),
+  )
   const heartbeat = Stream.tick("10 seconds").pipe(
     Stream.drop(1),
     Stream.map(() => ({ id: Bus.createID(), type: "server.heartbeat", properties: {} })),
@@ -72,7 +80,9 @@ export const eventHandlers = HttpApiBuilder.group(EventApi, "event", (handlers) 
     return handlers.handleRaw(
       "subscribe",
       Effect.fn("EventHttpApi.subscribe")(function* () {
-        return eventResponse(bus)
+        const instance = yield* InstanceState.context
+        const workspace = (yield* InstanceState.workspaceID) as WorkspaceID | undefined
+        return eventResponse(bus, instance, workspace)
       }),
     )
   }),

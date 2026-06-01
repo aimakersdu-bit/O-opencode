@@ -45,13 +45,21 @@ export function makeRuntime<I, S, E>(service: Context.Service<I, S>, layer: Laye
   const getRuntime = () => (rt ??= ManagedRuntime.make(Layer.provideMerge(layer, Observability.layer), { memoMap }))
 
   return {
-    runSync: <A, Err>(fn: (svc: S) => Effect.Effect<A, Err, I>) => getRuntime().runSync(attach(service.use(fn))),
-    runPromiseExit: <A, Err>(fn: (svc: S) => Effect.Effect<A, Err, I>, options?: Effect.RunOptions) =>
-      getRuntime().runPromiseExit(attach(service.use(fn)), options),
-    runPromise: <A, Err>(fn: (svc: S) => Effect.Effect<A, Err, I>, options?: Effect.RunOptions) =>
-      getRuntime().runPromise(attach(service.use(fn)), options),
-    runFork: <A, Err>(fn: (svc: S) => Effect.Effect<A, Err, I>) => getRuntime().runFork(attach(service.use(fn))),
-    runCallback: <A, Err>(fn: (svc: S) => Effect.Effect<A, Err, I>) =>
-      getRuntime().runCallback(attach(service.use(fn))),
+    runSync: <A, Err>(fn: (svc: S) => Effect.Effect<A, Err, I>, refs?: Refs) =>
+      getRuntime().runSync(refs ? attachWith(service.use(fn), refs) : attach(service.use(fn))),
+    runPromiseExit: <A, Err>(fn: (svc: S) => Effect.Effect<A, Err, I>, options?: Effect.RunOptions & { refs?: Refs }) =>
+      getRuntime().runPromiseExit(
+        options?.refs ? attachWith(service.use(fn), options.refs) : attach(service.use(fn)),
+        options,
+      ),
+    runPromise: <A, Err>(fn: (svc: S) => Effect.Effect<A, Err, I>, options?: Effect.RunOptions & { refs?: Refs }) =>
+      getRuntime().runPromise(
+        options?.refs ? attachWith(service.use(fn), options.refs) : attach(service.use(fn)),
+        options,
+      ),
+    runFork: <A, Err>(fn: (svc: S) => Effect.Effect<A, Err, I>, refs?: Refs) =>
+      getRuntime().runFork(refs ? attachWith(service.use(fn), refs) : attach(service.use(fn))),
+    runCallback: <A, Err>(fn: (svc: S) => Effect.Effect<A, Err, I>, refs?: Refs) =>
+      getRuntime().runCallback(refs ? attachWith(service.use(fn), refs) : attach(service.use(fn))),
   }
 }

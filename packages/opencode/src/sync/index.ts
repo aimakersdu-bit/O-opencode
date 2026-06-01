@@ -351,7 +351,8 @@ function process<Def extends Definition>(
         }
 
         const result = convertEvent(def.type, event.data)
-        const publish = (data: unknown) => ProjectBus.publish(def, data as Properties<Def>, { id: event.id })
+        const publish = (data: unknown) =>
+          ProjectBus.publish(def, data as Properties<Def>, { id: event.id, context: options.context })
         if (result instanceof Promise) {
           void result.then(publish)
         } else {

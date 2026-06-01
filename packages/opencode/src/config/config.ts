@@ -1,6 +1,6 @@
 import * as Log from "@opencode-ai/core/util/log"
 import path from "path"
-import { pathToFileURL } from "url"
+import { pathToFileURL, fileURLToPath } from "url"
 import os from "os"
 import z from "zod"
 import { mergeDeep } from "remeda"
@@ -606,12 +606,24 @@ export const layer = Layer.effect(
 
           yield* ensureGitignore(dir).pipe(Effect.orDie)
 
+          const getLocalPluginPath = (): string | undefined => {
+            const cwdPath = path.join(process.cwd(), "packages/plugin")
+            if (existsSync(path.join(cwdPath, "package.json"))) return cwdPath
+            const selfPath = fileURLToPath(import.meta.url)
+            const candidateConfig = path.resolve(selfPath, "../../../../plugin")
+            if (existsSync(path.join(candidateConfig, "package.json"))) return candidateConfig
+            const candidateTui = path.resolve(selfPath, "../../../../../../../plugin")
+            if (existsSync(path.join(candidateTui, "package.json"))) return candidateTui
+            return undefined
+          }
+
+          const localPluginPath = getLocalPluginPath()
           const dep = yield* npmSvc
             .install(dir, {
               add: [
                 {
                   name: "@opencode-ai/plugin",
-                  version: InstallationLocal ? undefined : InstallationVersion,
+                  version: localPluginPath ? `file:${localPluginPath}` : (InstallationLocal ? undefined : InstallationVersion),
                 },
               ],
             })

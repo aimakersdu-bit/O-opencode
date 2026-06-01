@@ -6,6 +6,7 @@ import { GlobalBus } from "./global"
 import { InstanceState } from "@/effect/instance-state"
 import { makeRuntime } from "@/effect/run-service"
 import { Identifier } from "@/id/id"
+import type { InstanceContext } from "@/project/instance"
 
 const log = Log.create({ service: "bus" })
 
@@ -131,6 +132,7 @@ export const layer = Layer.effect(
     function on<T>(pubsub: PubSub.PubSub<T>, type: string, callback: (event: T) => unknown) {
       return Effect.gen(function* () {
         log.info("subscribing", { type })
+        const boundCallback = InstanceState.bind(callback)
         const bridge = yield* EffectBridge.make()
         const scope = yield* Scope.make()
         const subscription = yield* Scope.provide(scope)(PubSub.subscribe(pubsub))
@@ -139,7 +141,7 @@ export const layer = Layer.effect(
           Stream.fromSubscription(subscription).pipe(
             Stream.runForEach((msg) =>
               Effect.tryPromise({
-                try: () => Promise.resolve().then(() => callback(msg)),
+                try: () => Promise.resolve().then(() => boundCallback(msg)),
                 catch: (cause) => {
                   log.error("subscriber failed", { type, cause })
                 },
@@ -187,9 +189,9 @@ export function createID() {
 export async function publish<D extends BusEvent.Definition>(
   def: D,
   properties: BusProperties<D>,
-  options?: { id?: string },
+  options?: { id?: string; context?: { instance?: InstanceContext; workspace?: string } },
 ) {
-  return runPromise((svc) => svc.publish(def, properties, options))
+  return runPromise((svc) => svc.publish(def, properties, { id: options?.id }), { refs: options?.context })
 }
 
 export function subscribe<D extends BusEvent.Definition>(def: D, callback: (event: Payload<D>) => unknown) {

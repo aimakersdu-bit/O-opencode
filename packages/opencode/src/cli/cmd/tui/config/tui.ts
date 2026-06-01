@@ -16,6 +16,9 @@ import { CurrentWorkingDirectory } from "./cwd"
 import { ConfigPlugin } from "@/config/plugin"
 import { TuiKeybind } from "./keybind"
 import { InstallationLocal, InstallationVersion } from "@opencode-ai/core/installation/version"
+import { fileURLToPath } from "url"
+import { existsSync } from "fs"
+import path from "path"
 import { makeRuntime } from "@opencode-ai/core/effect/runtime"
 import { Filesystem } from "@/util/filesystem"
 import * as Log from "@opencode-ai/core/util/log"
@@ -209,6 +212,18 @@ export const layer = Layer.effect(
     const directory = yield* CurrentWorkingDirectory
     const npm = yield* Npm.Service
     const data = yield* loadState({ directory })
+    const getLocalPluginPath = (): string | undefined => {
+      const cwdPath = path.join(process.cwd(), "packages/plugin")
+      if (existsSync(path.join(cwdPath, "package.json"))) return cwdPath
+      const selfPath = fileURLToPath(import.meta.url)
+      const candidateConfig = path.resolve(selfPath, "../../../../plugin")
+      if (existsSync(path.join(candidateConfig, "package.json"))) return candidateConfig
+      const candidateTui = path.resolve(selfPath, "../../../../../../../plugin")
+      if (existsSync(path.join(candidateTui, "package.json"))) return candidateTui
+      return undefined
+    }
+
+    const localPluginPath = getLocalPluginPath()
     const deps = yield* Effect.forEach(
       data.dirs,
       (dir) =>
@@ -217,7 +232,7 @@ export const layer = Layer.effect(
             add: [
               {
                 name: "@opencode-ai/plugin",
-                version: InstallationLocal ? undefined : InstallationVersion,
+                version: localPluginPath ? `file:${localPluginPath}` : (InstallationLocal ? undefined : InstallationVersion),
               },
             ],
           })

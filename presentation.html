@@ -1,0 +1,824 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>多智能体端到端开发 | Multi-Agent E2E</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;500;600&family=Inter:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet">
+  <script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+  <script>mermaid.initialize({ theme:'dark', startOnLoad:true, flowchart:{useMaxWidth:true,curve:'basis'}, securityLevel:'loose', sequence:{fontSize:18,actorFontSize:18,noteFontSize:16,messageFontSize:16,width:200,height:50,actorMargin:80,messageMargin:30} });</script>
+  <style>
+    :root {
+      --bg: #08090c;
+      --surface: rgba(14,17,24,0.75);
+      --border: rgba(255,255,255,0.06);
+      --text: #e8eaed;
+      --muted: #8b8f96;
+      --dim: #555961;
+      --blue: #58a6ff;
+      --purple: #bc8cff;
+      --pink: #f778ba;
+      --green: #56d364;
+      --orange: #f0883e;
+      --font: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      --mono: 'Fira Code', monospace;
+    }
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { width:100%; height:100%; overflow:hidden; font-family:var(--font); background:var(--bg); color:var(--text); }
+
+    /* ambient glow */
+    body::before, body::after {
+      content:''; position:fixed; width:50vw; height:50vh; border-radius:50%; pointer-events:none; z-index:0;
+    }
+    body::before { top:-15%; left:-10%; background:radial-gradient(circle,rgba(88,166,255,0.06),transparent 70%); }
+    body::after  { bottom:-15%; right:-10%; background:radial-gradient(circle,rgba(188,140,255,0.05),transparent 70%); }
+
+    /* ── slide engine ── */
+    .deck { position:relative; width:100%; height:100%; display:flex; justify-content:center; align-items:center; z-index:1; }
+    .slide {
+      position:absolute; width:88%; max-width:1300px; height:82%; max-height:800px;
+      opacity:0; visibility:hidden; transform:translateY(24px) scale(.97);
+      transition: opacity .45s cubic-bezier(.16,1,.3,1), transform .45s cubic-bezier(.16,1,.3,1), visibility .45s;
+      display:flex; flex-direction:column; padding:44px 50px;
+      border-radius:20px; background:var(--surface); border:1px solid var(--border);
+      backdrop-filter:blur(20px); -webkit-backdrop-filter:blur(20px);
+      box-shadow:0 24px 60px rgba(0,0,0,.35);
+      overflow-y:auto;
+    }
+    .slide.active { opacity:1; visibility:visible; transform:translateY(0) scale(1); z-index:2; }
+
+    /* header */
+    .sh { display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid var(--border); padding-bottom:14px; margin-bottom:24px; }
+    .sh-left { display:flex; align-items:center; gap:14px; }
+    .badge { font-family:var(--mono); font-size:.8rem; background:linear-gradient(135deg,var(--blue),var(--purple)); color:#fff; padding:3px 10px; border-radius:6px; font-weight:600; }
+    .sh h2 { font-size:1.9rem; font-weight:800; letter-spacing:-.03em; background:linear-gradient(to right,var(--text) 40%,var(--blue)); -webkit-background-clip:text; -webkit-text-fill-color:transparent; background-clip:text; }
+    .section-tag { font-size:.78rem; font-weight:600; color:var(--pink); text-transform:uppercase; letter-spacing:.12em; }
+    .body { flex:1; min-height:0; display:flex; flex-direction:column; }
+
+    /* progress */
+    .progress { position:fixed; bottom:0; left:0; width:100%; height:4px; background:rgba(255,255,255,.04); z-index:99; }
+    .progress-fill { height:100%; background:linear-gradient(90deg,var(--blue),var(--purple),var(--pink)); width:0%; transition:width .3s; }
+
+    /* nav */
+    .nav { position:fixed; bottom:28px; right:5%; display:flex; gap:10px; z-index:99; }
+    .nav button {
+      width:44px; height:44px; border-radius:12px; background:rgba(255,255,255,.03); border:1px solid var(--border);
+      color:var(--text); cursor:pointer; display:flex; align-items:center; justify-content:center; font-size:1.1rem;
+      transition:all .2s; backdrop-filter:blur(8px);
+    }
+    .nav button:hover { background:rgba(88,166,255,.12); border-color:var(--blue); transform:translateY(-2px); }
+    .keys { position:fixed; bottom:28px; left:5%; font-size:.72rem; color:var(--dim); display:flex; gap:5px; align-items:center; z-index:99; }
+    .keys kbd { background:rgba(255,255,255,.08); padding:1px 5px; border-radius:3px; font-family:var(--mono); color:var(--muted); border-bottom:2px solid rgba(255,255,255,.15); }
+    .counter { position:fixed; bottom:30px; left:50%; transform:translateX(-50%); font-family:var(--mono); font-size:.8rem; color:var(--dim); z-index:99; }
+
+    /* ── content atoms ── */
+    p { line-height:1.65; font-size:1rem; color:var(--muted); }
+    .g2 { display:grid; grid-template-columns:1fr 1fr; gap:28px; }
+    .g3 { display:grid; grid-template-columns:1fr 1fr 1fr; gap:20px; }
+
+    .card {
+      background:rgba(255,255,255,.015); border:1px solid var(--border); border-radius:14px;
+      padding:22px; display:flex; flex-direction:column; gap:10px; transition:all .2s;
+    }
+    .card:hover { background:rgba(255,255,255,.03); border-color:rgba(88,166,255,.2); transform:translateY(-3px); }
+    .card h3 { font-size:1.15rem; font-weight:700; color:var(--blue); display:flex; align-items:center; gap:8px; }
+
+    .hl { list-style:none; display:flex; flex-direction:column; gap:10px; }
+    .hl li { padding-left:24px; position:relative; line-height:1.55; color:var(--muted); font-size:.95rem; }
+    .hl li::before { content:'▸'; position:absolute; left:0; color:var(--blue); font-weight:bold; }
+
+    table.t { width:100%; border-collapse:collapse; font-size:.88rem; border:1px solid var(--border); border-radius:10px; overflow:hidden; }
+    table.t th { background:rgba(255,255,255,.03); padding:12px 16px; text-align:left; font-weight:600; color:var(--blue); border-bottom:1px solid var(--border); }
+    table.t td { padding:12px 16px; border-bottom:1px solid var(--border); color:var(--muted); }
+    table.t tr:last-child td { border-bottom:none; }
+    table.t tr:hover td { background:rgba(255,255,255,.01); color:var(--text); }
+
+    .tag { display:inline-block; padding:2px 7px; border-radius:4px; font-size:.72rem; font-family:var(--mono); font-weight:600; }
+    .tag-g { background:rgba(86,211,100,.12); color:var(--green); border:1px solid rgba(86,211,100,.25); }
+    .tag-r { background:rgba(247,120,186,.12); color:var(--pink); border:1px solid rgba(247,120,186,.25); }
+    .tag-b { background:rgba(88,166,255,.1); color:var(--blue); border:1px solid rgba(88,166,255,.2); }
+    .tag-o { background:rgba(240,136,62,.12); color:var(--orange); border:1px solid rgba(240,136,62,.25); }
+    .tag-p { background:rgba(188,140,255,.12); color:var(--purple); border:1px solid rgba(188,140,255,.25); }
+
+    .code-box { background:#0d1117; border:1px solid var(--border); border-radius:12px; overflow:hidden; }
+    .code-box .ch { background:#161b22; padding:8px 16px; font-family:var(--mono); font-size:.72rem; color:var(--dim); text-transform:uppercase; letter-spacing:.04em; border-bottom:1px solid var(--border); }
+    .code-box pre { padding:16px; font-family:var(--mono); font-size:.82rem; line-height:1.55; color:#c9d1d9; overflow-x:auto; }
+    .kw { color:#ff7b72; } .str { color:#a5d6ff; } .cm { color:#8b949e; font-style:italic; } .fn { color:#d2a8ff; }
+
+    .mermaid-wrap { background:rgba(255,255,255,.01); border:1px solid var(--border); border-radius:12px; padding:16px 8px; display:flex; justify-content:center; overflow:auto; cursor:pointer; position:relative; }
+    .mermaid-wrap::after { content:'🔍 点击放大'; position:absolute; top:10px; right:14px; font-size:.68rem; color:var(--dim); background:rgba(0,0,0,.4); padding:2px 8px; border-radius:4px; opacity:0; transition:opacity .2s; pointer-events:none; }
+    .mermaid-wrap:hover::after { opacity:1; }
+    .slide-diagram { padding:24px 28px; }
+    .slide-diagram .sh { margin-bottom:12px; padding-bottom:10px; }
+    .slide-diagram .mermaid-wrap { flex:1; min-height:0; align-items:center; }
+
+    /* zoom overlay */
+    .zoom-overlay { position:fixed; inset:0; z-index:9999; background:rgba(4,5,8,.92); backdrop-filter:blur(16px); -webkit-backdrop-filter:blur(16px); display:flex; justify-content:center; align-items:center; opacity:0; visibility:hidden; transition:opacity .3s,visibility .3s; cursor:zoom-out; }
+    .zoom-overlay.open { opacity:1; visibility:visible; }
+    .zoom-overlay .zoom-inner { transform:scale(.85); transition:transform .35s cubic-bezier(.16,1,.3,1); max-width:96vw; max-height:92vh; overflow:auto; padding:24px; }
+    .zoom-overlay.open .zoom-inner { transform:scale(1); }
+    .zoom-close { position:fixed; top:20px; right:28px; z-index:10000; background:rgba(255,255,255,.06); border:1px solid var(--border); color:var(--muted); width:40px; height:40px; border-radius:10px; cursor:pointer; display:flex; align-items:center; justify-content:center; font-size:1.2rem; transition:all .2s; }
+    .zoom-close:hover { background:rgba(255,255,255,.12); color:var(--text); }
+
+    .callout { padding:14px 18px; border-radius:8px; font-size:.92rem; line-height:1.5; }
+    .callout-blue { background:rgba(88,166,255,.06); border-left:3px solid var(--blue); }
+    .callout-pink { background:rgba(247,120,186,.06); border-left:3px solid var(--pink); }
+
+    /* title slide */
+    .title-wrap { display:flex; flex-direction:column; justify-content:center; height:100%; padding-left:2%; }
+    .title-wrap .sup { font-size:.85rem; font-weight:600; color:var(--pink); text-transform:uppercase; letter-spacing:.15em; margin-bottom:12px; }
+    .title-wrap h1 { font-size:3.2rem; font-weight:900; line-height:1.15; letter-spacing:-.04em; background:linear-gradient(135deg,#fff 15%,var(--blue) 55%,var(--purple)); -webkit-background-clip:text; -webkit-text-fill-color:transparent; background-clip:text; margin-bottom:18px; }
+    .title-wrap .sub { font-size:1.35rem; color:var(--muted); margin-bottom:36px; font-weight:400; }
+    .title-footer { display:flex; gap:28px; font-family:var(--mono); font-size:.82rem; color:var(--blue); border-top:1px solid var(--border); padding-top:18px; width:85%; }
+    .title-footer span { opacity:.7; }
+
+    /* agent interactive */
+    .agent-row { display:flex; gap:20px; flex:1; min-height:0; }
+    .agent-nav { width:22%; display:flex; flex-direction:column; gap:8px; }
+    .agent-btn {
+      padding:14px; border-radius:10px; background:rgba(255,255,255,.015); border:1px solid var(--border);
+      color:var(--muted); cursor:pointer; text-align:left; transition:all .2s; font-size:.88rem;
+      display:flex; justify-content:space-between; align-items:center;
+    }
+    .agent-btn:hover { background:rgba(255,255,255,.04); color:var(--text); }
+    .agent-btn.on { background:rgba(88,166,255,.06); border-color:rgba(88,166,255,.3); color:var(--blue); font-weight:600; }
+    .agent-btn .m { font-family:var(--mono); font-size:.65rem; background:rgba(255,255,255,.05); padding:2px 5px; border-radius:3px; }
+    .agent-btn.on .m { background:var(--blue); color:#000; }
+    .agent-panel { flex:1; background:rgba(255,255,255,.01); border:1px solid var(--border); border-radius:14px; padding:26px; overflow-y:auto; display:flex; flex-direction:column; gap:16px; }
+    .agent-panel h3 { font-size:1.4rem; color:var(--blue); }
+    .ap-grid { display:grid; grid-template-columns:1fr 1fr; gap:16px; }
+    .ap-grid h4 { font-size:.9rem; margin-bottom:5px; }
+  </style>
+</head>
+<body>
+
+<div class="deck" id="deck">
+
+  <!-- ====== SLIDE 1: TITLE ====== -->
+  <div class="slide active">
+    <div class="title-wrap">
+      <div class="sup">多智能体工作流分享</div>
+      <h1>用多智能体实现<br>端到端自主开发</h1>
+      <p class="sub">从一个 Linear Issue 到 Draft PR — 零人机交互</p>
+      <div class="title-footer">
+        <span>基于 ppries/opencode 多智能体工作流 Gist</span>
+        <span>5 Agents · 10 Phases · TDD by Default</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- ====== SLIDE 2: WHY ====== -->
+  <div class="slide">
+    <div class="sh">
+      <div class="sh-left"><span class="badge">02</span><h2>为什么需要多智能体？</h2></div>
+      <span class="section-tag">背景</span>
+    </div>
+    <div class="body">
+      <div class="g2" style="margin-top:8px;">
+        <div class="card">
+          <h3>🧠 单 Agent 的天花板</h3>
+          <ul class="hl">
+            <li>上下文窗口是物理极限 — 一个 Agent 堆所有代码检索、文档阅读、方案评审、测试编写，Token 很快爆炸</li>
+            <li>注意力稀释 — 做了太多事情后模型会"遗忘"核心任务</li>
+            <li>角色矛盾 — 同一个 Agent 既写代码又审代码，"自己改自己"缺乏客观性</li>
+          </ul>
+        </div>
+        <div class="card">
+          <h3 style="color:var(--green)">✦ 多智能体的设计理念</h3>
+          <ul class="hl">
+            <li><strong>Fire and forget</strong> — 用户发一条命令后可以直接离开，Agent 自主完成全流程并推送通知</li>
+            <li><strong>Fresh perspectives</strong> — 每个子 Agent 独立启动，不带主会话的认知偏见</li>
+            <li><strong>Context isolation</strong> — 主 Agent 上下文窗口始终保持轻量，海量实现细节隔离在子会话中</li>
+            <li><strong>Test-first by default</strong> — 先写测试再写实现，需求边界通过可执行断言提前锁定</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ====== SLIDE 3: 10-PHASE PIPELINE ====== -->
+  <div class="slide slide-diagram">
+    <div class="sh">
+      <div class="sh-left"><span class="badge">03</span><h2>十阶段零交互流水线</h2></div>
+      <span class="section-tag" style="font-size:.72rem;">用户输入 /workflow SUN-123 后全程自主</span>
+    </div>
+    <div class="body">
+      <div class="mermaid-wrap">
+        <pre class="mermaid">
+sequenceDiagram
+    participant U as 👤 用户
+    participant M as 🤖 主Agent
+    participant PM as @pm
+    participant R as @check/@simplify
+    participant T as @test
+    participant K as @make
+
+    U->>M: /workflow SUN-123
+    Note over U: 用户离开
+    M->>M: 1⃣ 校验仓库 & gh auth
+    M->>PM: 2⃣ 抓取 Issue
+    PM-->>M: 标题/描述/AC
+    M->>M: 3⃣ 创建 worktree
+    M->>M: 4⃣ 输出方案+测试设计
+    par 5⃣ 并行评审(≤3轮)
+        M->>R: @check 审安全
+        M->>R: @simplify 审复杂度
+    end
+    M->>M: 6⃣ 拆分原子任务
+    loop 7⃣-8⃣ 逐任务TDD
+        M->>T: 写 failing tests (RED)
+        T-->>M: 测试+失败分类
+        M->>K: 实现 (GREEN)
+        K-->>M: 代码+证据
+    end
+    par 9⃣ 终审
+        M->>R: 审最终实现
+    end
+    M->>M: 🔟 commit + PR
+    M->>U: ✅ 通知: Draft PR 已创建
+        </pre>
+      </div>
+    </div>
+  </div>
+
+  <!-- ====== SLIDE 4: LINEAR ISSUE ====== -->
+  <div class="slide">
+    <div class="sh">
+      <div class="sh-left"><span class="badge">04</span><h2>Linear Issue: 自治工作流的起点</h2></div>
+      <span class="section-tag">输入源与上下文抓取</span>
+    </div>
+    <div class="body">
+      <div class="g2" style="margin-top:8px;flex:1;">
+        <div class="card" style="border-color:rgba(88,166,255,.15);">
+          <h3>🔌 触发与抓取方式</h3>
+          <ul class="hl">
+            <li><strong>命令式触发</strong> — 用户或系统调用 <code>/workflow SUN-123</code> 开启自治流程</li>
+            <li><strong>上下文隔离拉取</strong> — <code>@pm</code> 运行 <code>linear issue show SUN-123 --json</code> 并将原始数据转换为精简的系统规格 JSON</li>
+            <li><strong>三要素过滤</strong> — 提取 <strong>Title</strong> (标题)、<strong>Description</strong> (描述) 与 <strong>Acceptance Criteria</strong> (验收标准)，剔除无关的讨论记录</li>
+          </ul>
+        </div>
+        <div class="card" style="border-color:rgba(188,140,255,.15);">
+          <h3>🎯 为什么是完美的输入源？</h3>
+          <ul class="hl">
+            <li><strong>验收标准 (AC) 即规格说明</strong> — AC 是 TDD 的直接输入。如果 Issue 中缺失明确的 AC，流水线在第一阶段就会主动中断并要求用户补全。</li>
+            <li><strong>开发分支与 PR 绑定</strong> — 流水线基于 Issue 编号自动生成分支 <code>workflow/SUN-123</code>，并在 GitHub 上关联 <code>Closes SUN-123</code>。</li>
+            <li><strong>状态自动同步</strong> — 任务开启、排期、遇到阻碍或成功推送 Draft PR 时，工作流会自动向 Linear 写入进展评论或更新卡片状态。</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ====== SLIDE 5: THE 5 AGENTS ====== -->
+  <div class="slide">
+    <div class="sh">
+      <div class="sh-left"><span class="badge">05</span><h2>五个专精智能体</h2></div>
+      <span class="section-tag">角色设计</span>
+    </div>
+    <div class="body">
+      <div class="agent-row">
+        <div class="agent-nav">
+          <button class="agent-btn on" onclick="showA('pm',this)">@pm <span class="m">Haiku</span></button>
+          <button class="agent-btn" onclick="showA('check',this)">@check <span class="m">Codex</span></button>
+          <button class="agent-btn" onclick="showA('simplify',this)">@simplify <span class="m">Codex</span></button>
+          <button class="agent-btn" onclick="showA('test',this)">@test <span class="m">Sonnet</span></button>
+          <button class="agent-btn" onclick="showA('make',this)">@make <span class="m">Sonnet</span></button>
+        </div>
+        <div class="agent-panel" id="ap"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ====== SLIDE 6: TRUST MODEL ====== -->
+  <div class="slide">
+    <div class="sh">
+      <div class="sh-left"><span class="badge">06</span><h2>信任模型与权限隔离</h2></div>
+      <span class="section-tag">安全设计</span>
+    </div>
+    <div class="body">
+      <p style="margin-bottom:14px;">每个 Agent 的工具权限被严格裁剪。评审员不能改代码，实现者不能碰 git — 通过权限矩阵实现关注点分离：</p>
+      <table class="t">
+        <thead><tr><th>Agent</th><th>读代码</th><th>写代码</th><th>执行命令</th><th>外部服务</th></tr></thead>
+        <tbody>
+          <tr><td><strong>@check</strong></td><td><span class="tag tag-g">✓</span></td><td><span class="tag tag-r">✗</span></td><td><span class="tag tag-r">✗</span></td><td><span class="tag tag-r">✗</span></td></tr>
+          <tr><td><strong>@simplify</strong></td><td><span class="tag tag-g">✓</span></td><td><span class="tag tag-r">✗</span></td><td><span class="tag tag-r">✗</span></td><td><span class="tag tag-r">✗</span></td></tr>
+          <tr><td><strong>@test</strong></td><td><span class="tag tag-g">✓</span></td><td><span class="tag tag-o">仅测试文件</span></td><td><span class="tag tag-o">沙箱</span></td><td><span class="tag tag-r">✗</span></td></tr>
+          <tr><td><strong>@make</strong></td><td><span class="tag tag-g">✓</span></td><td><span class="tag tag-g">✓</span></td><td><span class="tag tag-o">沙箱</span></td><td><span class="tag tag-r">✗</span></td></tr>
+          <tr><td><strong>@pm</strong></td><td><span class="tag tag-g">✓</span></td><td><span class="tag tag-r">✗</span></td><td><span class="tag tag-r">✗</span></td><td><span class="tag tag-b">仅 Linear</span></td></tr>
+        </tbody>
+      </table>
+      <div class="g2" style="margin-top:18px;">
+        <div class="callout callout-blue">
+          <strong>关键约束：</strong>@test 只能创建 <code>test_*.py / *_test.py / conftest.py</code>。主 Agent 通过 file-gate 快照校验，偷改业务代码直接丢弃结果。
+        </div>
+        <div class="code-box">
+          <div class="ch">Bash Sandbox (@make / @test)</div>
+          <pre><span class="str">"*"</span>: deny              <span class="cm"># 默认拒绝一切</span>
+<span class="str">"uv run pytest*"</span>: allow <span class="cm"># 仅许运行测试</span>
+<span class="str">"uv run bash*"</span>: deny   <span class="cm"># 禁止逃逸</span>
+<span class="str">"git *"</span>: deny          <span class="cm"># 禁止碰版本控制</span>
+<span class="str">"ls *"</span>: allow          <span class="cm"># 只读检查</span>
+<span class="str">"rg *"</span>: allow          <span class="cm"># 搜索</span></pre>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ====== SLIDE 7: LLM DIVERSITY ====== -->
+  <div class="slide">
+    <div class="sh">
+      <div class="sh-left"><span class="badge">07</span><h2>大模型多样性选择 (LLM Diversity)</h2></div>
+      <span class="section-tag">算力与策略优化</span>
+    </div>
+    <div class="body">
+      <div class="g2" style="margin-top:8px;flex:1;">
+        <div>
+          <h3 style="font-size:1.15rem;color:var(--blue);margin-bottom:10px;">多智能体与模型分工</h3>
+          <p style="font-size:.88rem;margin-bottom:14px;">不应该用同一个模型包揽所有任务。根据职责和算力要求，选择最匹配的模型：</p>
+          <table class="t">
+            <thead><tr><th>Agent</th><th>推荐模型</th><th>特点与考量</th></tr></thead>
+            <tbody>
+              <tr><td><strong>@pm</strong></td><td><span class="tag tag-o">Claude 3.5 Haiku</span></td><td>响应极快，结构化解析与字段映射成本极低。</td></tr>
+              <tr><td><strong>@check</strong></td><td><span class="tag tag-b">GPT-4o / Codex</span></td><td>不同于主 Agent 的模型，带来独立评审视角。</td></tr>
+              <tr><td><strong>@simplify</strong></td><td><span class="tag tag-b">GPT-4o / Codex</span></td><td>聚焦于 YAGNI 原则，只读审查，逻辑严密。</td></tr>
+              <tr><td><strong>@test / @make</strong></td><td><span class="tag tag-p">Claude 3.5 Sonnet</span></td><td>代码能力最顶尖，大上下文能够轻松装载复杂依赖。</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="card" style="border-color:rgba(86,211,100,.15); justify-content: center;">
+          <h3>💡 核心设计考量</h3>
+          <ul class="hl">
+            <li><strong>突破同质化偏见 (Cognitive Bias)</strong><br>
+            如果编写代码的 <code>@make</code> 和审查的 <code>@check</code> 使用相同的模型版本与 Prompt，评审员极易对实现者犯下的隐蔽逻辑错误"视而不见"。引入不同模型家族能有效提升漏洞检出率。</li>
+            <li><strong>极其显著的 Token 成本节省</strong><br>
+            信息抓取与格式转换等工具型任务占整个工作流 Token 交互的 40% 以上，使用 Haiku 等轻量模型替代 Sonnet，可将总 Token 消耗成本降低 60% 左右。</li>
+            <li><strong>上下文隔离与独立会话</strong><br>
+            每个子 Agent 都是独立签发的 API Session。这种隔离确保了各模型只装载与其当前任务（如仅测试文件或仅评审）相关的最简上下文，避免受到全局实现细节的干扰。</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ====== SLIDE 8: TDD INTRO ====== -->
+  <div class="slide">
+    <div class="sh">
+      <div class="sh-left"><span class="badge">08</span><h2>什么是测试驱动开发 (TDD)</h2></div>
+      <span class="section-tag">背景知识</span>
+    </div>
+    <div class="body">
+      <div class="g2" style="margin-top:8px;flex:1;">
+        <div style="display:flex;flex-direction:column;gap:18px;">
+          <div class="card" style="border-color:rgba(247,120,186,.15);">
+            <h3 style="color:var(--pink)">🔴 RED — 先写一个失败的测试</h3>
+            <p style="font-size:.9rem">在写任何实现代码之前，先写一个测试来描述你期望的行为。运行它 — 必须失败。如果不失败，说明测试没有意义。</p>
+          </div>
+          <div class="card" style="border-color:rgba(86,211,100,.15);">
+            <h3 style="color:var(--green)">🟢 GREEN — 用最少代码让测试通过</h3>
+            <p style="font-size:.9rem">只写刚好足够让测试通过的代码，不多写一行。此时不追求完美，只追求“测试变绿”。</p>
+          </div>
+          <div class="card" style="border-color:rgba(88,166,255,.15);">
+            <h3 style="color:var(--blue)">🔵 REFACTOR — 重构，保持绿灯</h3>
+            <p style="font-size:.9rem">在测试保护下清理代码：消除重复、改善命名、优化结构。每一步重构后测试必须依然通过。</p>
+          </div>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:16px;">
+          <div style="text-align:center;padding:20px 0;">
+            <div style="display:inline-flex;flex-direction:column;align-items:center;gap:4px;">
+              <div style="width:90px;height:90px;border-radius:50%;background:rgba(247,120,186,.08);border:2px solid var(--pink);display:flex;align-items:center;justify-content:center;font-size:1.8rem;">🔴</div>
+              <div style="font-family:var(--mono);font-size:.75rem;color:var(--pink)">RED</div>
+            </div>
+            <div style="display:inline-flex;flex-direction:column;align-items:center;gap:4px;margin-left:40px;margin-right:40px;">
+              <div style="width:90px;height:90px;border-radius:50%;background:rgba(86,211,100,.08);border:2px solid var(--green);display:flex;align-items:center;justify-content:center;font-size:1.8rem;">🟢</div>
+              <div style="font-family:var(--mono);font-size:.75rem;color:var(--green)">GREEN</div>
+            </div>
+            <div style="display:inline-flex;flex-direction:column;align-items:center;gap:4px;">
+              <div style="width:90px;height:90px;border-radius:50%;background:rgba(88,166,255,.08);border:2px solid var(--blue);display:flex;align-items:center;justify-content:center;font-size:1.8rem;">🔵</div>
+              <div style="font-family:var(--mono);font-size:.75rem;color:var(--blue)">REFACTOR</div>
+            </div>
+            <p style="margin-top:14px;font-family:var(--mono);font-size:.8rem;color:var(--dim)">↻ 每个功能点重复此循环</p>
+          </div>
+          <div class="callout callout-blue">
+            <strong>为什么 TDD 适合 AI Agent？</strong><br>
+            <span style="font-size:.88rem;">测试即规格说明 — Agent 不需要“理解需求”，只需要让测试通过。测试提供了明确的、可自动验证的成功标准，消除了模糊的自然语言指令带来的歧义。</span>
+          </div>
+          <div class="callout callout-pink">
+            <strong>传统 TDD vs 多 Agent TDD</strong><br>
+            <span style="font-size:.88rem;">传统：同一个人写测试和实现 → 容易无意中让测试迁就实现。<br>多 Agent：@test 和 @make 是完全独立的会话 → 天然的关注点分离。</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ====== SLIDE 7: TDD LOOP ====== -->
+  <div class="slide">
+    <div class="sh">
+      <div class="sh-left"><span class="badge">09</span><h2>TDD 闭环：@test → @make</h2></div>
+      <span class="section-tag">测试驱动</span>
+    </div>
+    <div class="body">
+      <div class="g2">
+        <div>
+          <h3 style="font-size:1.15rem;color:var(--blue);margin-bottom:10px;">运作流程</h3>
+          <div style="text-align:center;margin:10px 0;">
+            <div style="display:inline-flex;align-items:center;gap:10px;flex-wrap:wrap;font-family:var(--mono);font-size:.88rem;">
+              <span style="background:rgba(88,166,255,.1);padding:6px 14px;border-radius:8px;border:1px solid rgba(88,166,255,.2)">方案 Spec</span>
+              <span style="color:var(--dim)">→</span>
+              <span style="background:rgba(247,120,186,.1);padding:6px 14px;border-radius:8px;border:1px solid rgba(247,120,186,.2);color:var(--pink)">@test 写测试 (RED)</span>
+              <span style="color:var(--dim)">→</span>
+              <span style="background:rgba(86,211,100,.1);padding:6px 14px;border-radius:8px;border:1px solid rgba(86,211,100,.2);color:var(--green)">@make 实现 (GREEN)</span>
+            </div>
+          </div>
+          <ul class="hl" style="margin-top:14px;">
+            <li>@test 只写测试 — 必须确认失败 (RED) 并归类失败原因</li>
+            <li>@make 接棒 — 先验证 RED 再实现代码直到 GREEN</li>
+            <li>如果 @make 怀疑测试有问题 → 上报主 Agent → @check 诊断 → @test 修复</li>
+            <li>每个 Agent 始终待在自己的"车道" — 永远不越界</li>
+          </ul>
+        </div>
+        <div>
+          <h3 style="font-size:1.15rem;color:var(--pink);margin-bottom:10px;">失败分类 (Failure Classification)</h3>
+          <p style="font-size:.88rem;margin-bottom:8px;">只有合法的 RED 才会移交给 @make，其他情况拒绝交接：</p>
+          <table class="t">
+            <thead><tr><th>分类码</th><th>含义</th><th>结论</th></tr></thead>
+            <tbody>
+              <tr><td><span class="tag tag-g">MISSING_BEHAVIOR</span></td><td>函数/类尚不存在</td><td>合法 RED ✓</td></tr>
+              <tr><td><span class="tag tag-g">ASSERTION_MISMATCH</span></td><td>代码存在但行为不符</td><td>合法 RED ✓</td></tr>
+              <tr><td><span class="tag tag-r">TEST_BROKEN</span></td><td>测试代码本身有错</td><td>打回 @test</td></tr>
+              <tr><td><span class="tag tag-o">ENV_BROKEN</span></td><td>环境/依赖异常</td><td>阻塞上报</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ====== SLIDE 7: REVIEW CALIBRATION ====== -->
+  <div class="slide">
+    <div class="sh">
+      <div class="sh-left"><span class="badge">10</span><h2>评审校准与收敛控制</h2></div>
+      <span class="section-tag">评审机制</span>
+    </div>
+    <div class="body">
+      <div class="g2" style="margin-top:8px;">
+        <div>
+          <h3 style="font-size:1.15rem;color:var(--blue);margin-bottom:10px;">@check 严重性校准</h3>
+          <p style="font-size:.88rem;margin-bottom:10px;">防止"评审戏精"— 没有证据的发现最高只能标 MEDIUM：</p>
+          <table class="t">
+            <thead><tr><th>级别</th><th>条件</th><th>要求证据</th></tr></thead>
+            <tbody>
+              <tr><td><span class="tag tag-r">BLOCK</span></td><td>宕机 / 数据丢失 / 安全漏洞</td><td>具体失败路径</td></tr>
+              <tr><td><span class="tag tag-o">HIGH</span></td><td>大概率出现显著问题</td><td>明确触发机制</td></tr>
+              <tr><td><span class="tag tag-b">MEDIUM</span></td><td>边缘情况可能出问题</td><td>合理场景</td></tr>
+              <tr><td><span class="tag tag-p">LOW</span></td><td>代码异味 / 风格</td><td>仅需观察</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div>
+          <h3 style="font-size:1.15rem;color:var(--purple);margin-bottom:10px;">@simplify 核心原则</h3>
+          <div class="callout callout-pink" style="margin-bottom:14px;">
+            <em>"对每个组件问一句：如果我们删掉它会怎样？用一句话证明它存在的价值。说不出来？标记它。"</em>
+          </div>
+          <ul class="hl">
+            <li>识别 YAGNI 违规、无收益的抽象层、过早优化</li>
+            <li><strong>优先级规则：</strong>@check 的安全发现是硬约束，@simplify 如果建议删除 @check 标记的内容，@check 赢</li>
+            <li>受保护模式（重试、熔断器、鉴权）永远不被标记，除非明确未使用</li>
+          </ul>
+
+          <div class="callout callout-blue" style="margin-top:14px;">
+            <strong>收敛检测：</strong>评审最多 3 轮。如果两轮发现完全一致 → 判定不收敛 → 立即熔断，避免多 Agent 陷入死循环。
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ====== SLIDE 8: STANDALONE /review ====== -->
+  <div class="slide">
+    <div class="sh">
+      <div class="sh-left"><span class="badge">11</span><h2>独立使用：/review 命令</h2></div>
+      <span class="section-tag">日常复用</span>
+    </div>
+    <div class="body">
+      <p style="margin-bottom:14px;">完整工作流之外，Agent 和命令可以<strong>独立使用</strong>。<code>/review</code> 是最高频的日常工具 — 一键调度 @check + @simplify 对任意产物进行双人评审：</p>
+      <div class="code-box" style="margin-bottom:18px;">
+        <div class="ch">用法示例</div>
+        <pre><span class="fn">/review</span>              <span class="cm"># 评审未提交的改动</span>
+<span class="fn">/review</span> a1b2c3d      <span class="cm"># 评审某个 commit</span>
+<span class="fn">/review</span> feature-x    <span class="cm"># 评审整个分支 diff</span>
+<span class="fn">/review</span> 42           <span class="cm"># 评审 PR #42</span>
+<span class="fn">/review</span> @plan.md     <span class="cm"># 评审方案文档</span></pre>
+      </div>
+      <div class="g2">
+        <div class="card">
+          <h3>核心特点</h3>
+          <ul class="hl">
+            <li>自动识别输入类型 — commit / branch / PR / 文件</li>
+            <li>代码评审时读完整文件（不只看 diff）— 给评审员完整上下文</li>
+            <li>方案评审时自动搜索已有代码 — 给评审员实现上下文</li>
+          </ul>
+        </div>
+        <div class="card">
+          <h3 style="color:var(--purple)">独立使用各 Agent</h3>
+          <ul class="hl">
+            <li><code>@check</code> — 评审任意 PR、架构文档、配置变更</li>
+            <li><code>@simplify</code> — 对正在写或 review 的代码做复杂度体检</li>
+            <li><code>@test</code> — 自己写实现之前先让它写测试</li>
+            <li><code>@make</code> — 把定义好的任务丢给它实现，不污染当前上下文</li>
+            <li><code>@pm</code> — 终端里直接查询 Linear</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ====== SLIDE 12: OPENAI SYMPHONY ====== -->
+  <div class="slide">
+    <div class="sh">
+      <div class="sh-left"><span class="badge">12</span><h2>OpenAI Symphony: Codex 编排开源规范</h2></div>
+      <span class="section-tag">业界新进展 (OpenAI 开源规范)</span>
+    </div>
+    <div class="body">
+      <div class="g2" style="margin-top:8px;flex:1;">
+        <div class="card" style="border-color:rgba(88,166,255,.15);">
+          <h3>🌐 解决“人类注意力瓶颈”</h3>
+          <ul class="hl">
+            <li><strong>管理模式转移</strong> — 从“人机结对、直接对话”转向“面向任务看板、平台级异步指派”。开发者成为“智能体舰队的调度官”。</li>
+            <li><strong>以 Issue 为控制面 (Control Plane)</strong> — Symphony 并不直接与人对话，而是轮询 Linear 等项目管理工具。有新任务（Issue）挂载时，它会自动在独立隔离区启动 Agent 去解决。</li>
+            <li><strong>代码化工作流 (WORKFLOW.md)</strong> — 将 Agent 运行策略、提示词模版版本化地保存在代码库根目录中，确保分支切换时 Agent 执行版本正确。</li>
+          </ul>
+        </div>
+        <div class="card" style="border-color:rgba(188,140,255,.15);">
+          <h3>🏗️ 规约设计与 Elixir 引擎</h3>
+          <ul class="hl">
+            <li><strong>规约驱动 (`SPEC.md`)</strong> — 强调“语言无关”。OpenAI 发布的主要是规范设计，开发者可以使用 AI 把这套规范用 Python / Rust 重写出来。</li>
+            <li><strong>Elixir / OTP 进程管理</strong> — 官方参考实现采用 Elixir，利用 Erlang 的监督树（Supervision Tree）机制，来实现并发 Agent 进程的容错和生命周期监控。</li>
+            <li><strong>测试台架与治具工程 (Harness Engineering)</strong> — 强调<strong>工作证明 (Proof of Work)</strong>：依靠高覆盖率测试、CI/CD 与 Lint 等“台架设施”来客观评估 Agent 产出，而非主观审计其过程。</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ====== SLIDE 13: SYMPHONY REPO & RUNTIME ====== -->
+  <div class="slide">
+    <div class="sh">
+      <div class="sh-left"><span class="badge">13</span><h2>Symphony 仓库构成与运行机制</h2></div>
+      <span class="section-tag">源码与运行时架构</span>
+    </div>
+    <div class="body">
+      <div class="g2" style="margin-top:8px;flex:1;">
+        <div class="card" style="border-color:rgba(86,211,100,.15);">
+          <h3>📂 仓库文件布局与核心模块</h3>
+          <ul class="hl">
+            <li><strong>文件规约组</strong> — <code>SPEC.md</code> (全局设计规约) 与 <code>WORKFLOW.md</code> (包含 tracker、workspace hooks 和 agent 策略的声明式 YAML 配置)。</li>
+            <li><strong>核心编排器 (`orchestrator.ex`)</strong> — Symphony 的控制中枢。负责周期性拉取 Linear 并派发任务，维护内存中的 Agent 生命周期状态机。</li>
+            <li><strong>隔离运行 (`workspace.ex` & `agent_runner.ex`)</strong> — <code>workspace.ex</code> 监听并在 `after_create` 钩子中执行 `git clone` 准备好隔离目录；<code>agent_runner.ex</code> 则通过 SSH 或本地沙箱以 <code>app-server</code> 模式唤起 Codex。</li>
+          </ul>
+        </div>
+        <div class="card" style="border-color:rgba(88,166,255,.15);">
+          <h3>⚙️ 三大核心运行时保障</h3>
+          <ul class="hl">
+            <li><strong>Phoenix LiveView 看板 (`status_dashboard.ex`)</strong> — 官方自带的轻量监控系统。开发者可以在 Web 端（`/`）以及通过 JSON 接口实时追踪每个并发任务的运行状态、实时日志流、以及 <code>Blocked</code>（等候人类审批/MCP 授权）状态。</li>
+            <li><strong>精细的沙箱边界策略</strong> — 配置 <code>thread_sandbox</code> (如 <code>workspace-write</code> 仅限工作空间写入) 与 <code>turn_sandbox_policy</code>，并通过限制 <code>max_turns</code> (默认 20) 防止 Agent 逻辑死循环。</li>
+            <li><strong>OTP 监督树与并发进程生命周期</strong> — 利用 Erlang 的强并发调度。在 Linear 中一旦把 issue 移入 Done/Closed 终态，Symphony 会实时检测并强力杀掉对应的后台 BEAM 进程，立刻释放并清理 Workspace。</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ====== SLIDE 14: ARCHITECTURAL COMPARISON ====== -->
+  <div class="slide">
+    <div class="sh">
+      <div class="sh-left"><span class="badge">14</span><h2>双雄对比：OpenAI Symphony vs. opencode-gist</h2></div>
+      <span class="section-tag">横向架构对比</span>
+    </div>
+    <div class="body">
+      <table class="t" style="margin-top:8px;">
+        <thead>
+          <tr>
+            <th>对比维度</th>
+            <th>OpenAI Symphony (Codex 编排开源规范)</th>
+            <th>opencode-gist (微型 TDD 自治流水线)</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>定位与量级</strong></td>
+            <td><strong>平台级 Fleet 调度规约</strong>。设计目标是管理一个大规模智能体舰队（数十个并发会话）。</td>
+            <td><strong>项目级原子流水线</strong>。设计目标是对单个 Issue 进行闭环开发，专注于单点交付。</td>
+          </tr>
+          <tr>
+            <td><strong>生命周期管理</strong></td>
+            <td><strong>Elixir Erlang/OTP 监督树</strong>。由常驻的 Orchestrator 后台进程监控并发 Agent 进程，挂掉自动拉起。</td>
+            <td><strong>Effect 管道 / 任务序列</strong>。主 Agent 启动子会话，通过清晰的阶段和同步回调依次推进。</td>
+          </tr>
+          <tr>
+            <td><strong>任务指导书定义</strong></td>
+            <td>代码库根目录的 <code>WORKFLOW.md</code>，与代码一同进行 Git 版本控制，动态变更。</td>
+            <td>主会话上下文 + 脚本插件（如 <code>claw.ts</code>）+ 存储在 APP 目录的专精技能提示词。</td>
+          </tr>
+          <tr>
+            <td><strong>核心约束保障</strong></td>
+            <td><strong>运行前哈压设计 (Harness Engineering)</strong>。强依赖全自动 CI、强力 Lint 和极其清晰的 AC 门槛。</td>
+            <td><strong>只读双人评审 + file-gate 快照</strong>。强制 <code>@test</code> 写测试，<code>@make</code> 只改指定文件，通过沙箱与逻辑熔断守门。</td>
+          </tr>
+          <tr>
+            <td><strong>交付评判标准</strong></td>
+            <td>只认 <strong>Proof of Work (工作证明)</strong>。只要 CI 绿灯并创建了 PR，流程即告完成并流转至人。</td>
+            <td><strong>RED → GREEN TDD 闭环</strong>。测试用例成功归类（合法 RED 才能放行给 GREEN）作为黄金证据。</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- ====== SLIDE 15: LESSONS + E2E FEASIBILITY ====== -->
+  <div class="slide">
+    <div class="sh">
+      <div class="sh-left"><span class="badge">15</span><h2>端到端可行性与经验教训</h2></div>
+      <span class="section-tag">实践反思</span>
+    </div>
+    <div class="body">
+      <div class="g2" style="margin-top:8px;">
+        <div class="card" style="border-color:rgba(86,211,100,.2);">
+          <h3 style="color:var(--green)">✓ 验证有效的设计</h3>
+          <ul class="hl">
+            <li><strong>只读评审员</strong> — 防止"评审员顺手改代码"的角色越界问题</li>
+            <li><strong>每任务清洁上下文</strong> — @make 每次启动都是干净的，不受之前任务的认知污染</li>
+            <li><strong>收敛熔断</strong> — 评审环路自动检测发现是否变化，不变 → 立即停止</li>
+            <li><strong>Fire-and-forget 通知</strong> — 流程太长不适合同步等待，异步通知才对</li>
+            <li><strong>测试先行暴露模糊 AC</strong> — @test 写不出清晰断言说明需求不清晰，这在写代码之前就被发现</li>
+            <li><strong>结构化失败分类</strong> — 区分 MISSING_BEHAVIOR 和 TEST_BROKEN 防止假红灯</li>
+          </ul>
+        </div>
+        <div class="card" style="border-color:rgba(247,120,186,.2);">
+          <h3 style="color:var(--pink)">⚠ 待改进的方面</h3>
+          <ul class="hl">
+            <li><strong>任务依赖没有形式化建模</strong> — 如果任务 3 依赖任务 2 的产出，靠串行执行隐式保证，没有显式依赖图</li>
+            <li><strong>失败回滚较弱</strong> — 出错了会提交 WIP + draft PR，但不会清理 worktree</li>
+            <li><strong>模型多样性</strong> — 评审员用不同模型有助于多角度发现问题，但增加了配置和分享门槛</li>
+            <li><strong>测试并行受限</strong> — 多个 @test 同时跑可能产生 conftest.py 冲突</li>
+          </ul>
+          <div class="callout callout-blue" style="margin-top:12px;">
+            <strong>端到端可行性结论：</strong>对范围清晰、有明确 AC 的任务已完全可行。核心收益不是"替代开发者"，而是让开发者从重复劳动中抽身 — <em>发起任务后去做高价值的事</em>。
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ====== SLIDE 10: THANK YOU ====== -->
+  <div class="slide">
+    <div class="body" style="justify-content:center;align-items:center;text-align:center;height:100%;">
+      <h2 style="font-size:2.8rem;margin-bottom:16px;background:linear-gradient(135deg,var(--blue),var(--pink));-webkit-background-clip:text;-webkit-text-fill-color:transparent;">谢谢</h2>
+      <p style="font-size:1.15rem;max-width:560px;margin-bottom:30px;">五个 Agent、十个阶段、零次人机交互<br>— 这就是端到端自主开发的起点。</p>
+      <div style="display:flex;gap:18px;flex-wrap:wrap;justify-content:center;">
+        <div style="background:rgba(255,255,255,.02);border:1px solid var(--border);padding:12px 24px;border-radius:10px;">
+          <div style="font-size:.7rem;color:var(--dim);font-family:var(--mono)">SOURCE</div>
+          <div style="font-size:.95rem;color:var(--blue);margin-top:4px;">ppries/opencode Gist</div>
+        </div>
+        <div style="background:rgba(255,255,255,.02);border:1px solid var(--border);padding:12px 24px;border-radius:10px;">
+          <div style="font-size:.7rem;color:var(--dim);font-family:var(--mono)">FRAMEWORK</div>
+          <div style="font-size:.95rem;color:var(--purple);margin-top:4px;">opencode.ai</div>
+        </div>
+        <div style="background:rgba(255,255,255,.02);border:1px solid var(--border);padding:12px 24px;border-radius:10px;">
+          <div style="font-size:.7rem;color:var(--dim);font-family:var(--mono)">SESSION</div>
+          <div style="font-size:.95rem;color:var(--pink);margin-top:4px;">Q & A</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<!-- zoom overlay -->
+<div class="zoom-overlay" id="zoomOverlay" onclick="closeZoom()">
+  <button class="zoom-close" onclick="closeZoom()" aria-label="关闭">✕</button>
+  <div class="zoom-inner" id="zoomInner" onclick="event.stopPropagation()"></div>
+</div>
+
+<!-- nav / progress -->
+<div class="keys"><kbd>←</kbd><kbd>→</kbd> 翻页 <kbd>F</kbd> 全屏</div>
+<div class="counter" id="counter">1 / 16</div>
+<div class="nav">
+  <button onclick="go(-1)" aria-label="上一页"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 18 9 12 15 6"/></svg></button>
+  <button onclick="go(1)" aria-label="下一页"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6"/></svg></button>
+</div>
+<div class="progress"><div class="progress-fill" id="pf"></div></div>
+
+<script>
+// zoom diagram
+document.querySelectorAll('.mermaid-wrap').forEach(wrap => {
+  wrap.addEventListener('click', () => {
+    const svg = wrap.querySelector('svg');
+    if (!svg) return;
+    const clone = svg.cloneNode(true);
+    clone.style.width = '90vw';
+    clone.style.height = 'auto';
+    clone.style.maxHeight = '85vh';
+    document.getElementById('zoomInner').innerHTML = '';
+    document.getElementById('zoomInner').appendChild(clone);
+    document.getElementById('zoomOverlay').classList.add('open');
+  });
+});
+function closeZoom() {
+  document.getElementById('zoomOverlay').classList.remove('open');
+}
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && document.getElementById('zoomOverlay').classList.contains('open')) {
+    closeZoom(); e.preventDefault();
+  }
+});
+</script>
+<script>
+const slides = document.querySelectorAll('.slide');
+const N = slides.length;
+let cur = 0;
+
+function go(d) { const n = cur+d; if(n>=0&&n<N){ cur=n; render(); } }
+function jump(i) { cur=i; render(); }
+function render() {
+  slides.forEach((s,i) => { s.classList.toggle('active', i===cur); });
+  document.getElementById('pf').style.width = `${cur/(N-1)*100}%`;
+  document.getElementById('counter').textContent = `${cur+1} / ${N}`;
+}
+
+document.addEventListener('keydown', e => {
+  if(e.key==='ArrowRight'||e.key===' '||e.key==='PageDown'){go(1);e.preventDefault();}
+  if(e.key==='ArrowLeft'||e.key==='PageUp'){go(-1);e.preventDefault();}
+  if(e.key==='Home'){jump(0);e.preventDefault();}
+  if(e.key==='End'){jump(N-1);e.preventDefault();}
+  if(e.key==='f'||e.key==='F'){
+    if(!document.fullscreenElement) document.documentElement.requestFullscreen().catch(()=>{});
+    else document.exitFullscreen();
+  }
+});
+
+// ── Agent detail panel ──
+const AD = {
+  pm: {
+    name:'@pm — 项目管理',model:'claude-haiku-4.5 (最便宜)',
+    role:'通过 Linear CLI 获取和更新 Issue，就这一件事。',
+    perms:'Bash 权限仅限 <code>linear *</code>，删除操作也被禁止。其他一切命令全部 deny。',
+    why:'用最便宜的模型做 JSON 抓取和结构化解析，不值得浪费推理算力。',
+    sandbox:'全局 bash 中 <code>linear *</code> 被 deny，只有 @pm 的 agent 配置覆盖允许。'
+  },
+  check: {
+    name:'@check — 设计评审员',model:'gpt-5.3-codex (不同于主 Agent)',
+    role:'用 8 点框架评审方案和代码：假设、失败模式、边缘情况、兼容性、安全、运维、扩展性、可测试性。',
+    perms:'<strong>完全只读</strong> — 无 write、edit、bash。不能修改它评审的任何内容。',
+    why:'使用与主 Agent 不同的模型，制造真正的认知差异。防止"一个人既是运动员又是裁判"。',
+    sandbox:'签发 NOT_TESTABLE 裁决需要提供证据和 @check 签字确认。'
+  },
+  simplify: {
+    name:'@simplify — 复杂度杀手',model:'gpt-5.3-codex (只读)',
+    role:'发现过度工程：YAGNI 违规、无收益的间接层、不成熟的优化。',
+    perms:'<strong>完全只读</strong>，与 @check 相同的信任边界。',
+    why:'@check 和 @simplify 职责不重叠 — @check 管安全和正确性，@simplify 管复杂度。冲突时安全优先。',
+    sandbox:'受保护模式（重试、熔断器、鉴权逻辑）永远不标记，除非确认未被使用。'
+  },
+  test: {
+    name:'@test — TDD 测试作者',model:'claude-sonnet-4-6-1m (1M 上下文)',
+    role:'从任务 Spec 写出有意义的 failing test，验证失败原因，然后交给 @make。',
+    perms:'<strong>只能创建测试文件</strong> — 主 Agent 快照前后文件变更做 file-gate 校验，碰业务代码就丢弃结果。',
+    why:'分离测试编写和实现编写。大上下文窗口保证对代码库的深度理解。',
+    sandbox:'每个失败必须归类：MISSING_BEHAVIOR / ASSERTION_MISMATCH / TEST_BROKEN / ENV_BROKEN。只有前两种算合法 RED。'
+  },
+  make: {
+    name:'@make — 任务实现者',model:'claude-sonnet-4-6-1m (1M 上下文)',
+    role:'接收任务 Spec + @test 的测试文件，TDD 模式实现代码：先验证 RED → 编码 → GREEN。',
+    perms:'可写代码、可 bash（沙箱内），<strong>但禁止碰测试文件</strong>。只能改 Spec 中列出的文件，不能加新依赖。',
+    why:'每次调用都是清洁上下文 — 只拿到当前任务的 Spec 和相关代码片段，避免全局噪音。最多 2-3 次修复尝试后停止。',
+    sandbox:'如果测试质量有疑问 → 上报 caller → @check 诊断 → @test 修复 → 回到 @make。'
+  }
+};
+
+function showA(id, btn) {
+  document.querySelectorAll('.agent-btn').forEach(b=>b.classList.remove('on'));
+  if(btn) btn.classList.add('on');
+  const d = AD[id];
+  document.getElementById('ap').innerHTML = `
+    <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--border);padding-bottom:12px;">
+      <h3>${d.name}</h3>
+      <span class="tag tag-p">${d.model}</span>
+    </div>
+    <div><h4 style="color:var(--text);font-size:1rem;margin-bottom:5px;">角色</h4><p style="font-size:.93rem">${d.role}</p></div>
+    <div class="ap-grid">
+      <div><h4 style="color:var(--pink)">权限</h4><p style="font-size:.88rem">${d.perms}</p></div>
+      <div><h4 style="color:var(--green)">设计意图</h4><p style="font-size:.88rem">${d.why}</p></div>
+    </div>
+    <div style="border-top:1px solid var(--border);padding-top:12px;">
+      <h4 style="color:var(--dim);font-family:var(--mono);font-size:.78rem;margin-bottom:4px;">关键约束</h4>
+      <p style="font-size:.88rem">${d.sandbox}</p>
+    </div>
+  `;
+}
+showA('pm', document.querySelector('.agent-btn'));
+</script>
+</body>
+</html>
