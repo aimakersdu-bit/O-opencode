@@ -16,7 +16,7 @@ const OUTPUT_DIR = path.join(SRC, "ha", "db", "generated")
 
 interface ColumnDef {
   name: string
-  type: "text" | "integer"
+  type: "text" | "integer" | "real"
   mode?: string
   isPrimaryKey: boolean
   isNotNull: boolean
@@ -150,7 +150,7 @@ function extractTypeImports(content: string): TypeImportInfo[] {
 // Also extract local type aliases that are used in $type annotations
 function extractLocalTypes(content: string): string[] {
   const types: string[] = []
-  const typeRe = /^type\s+(\w+)\s*=/gm
+  const typeRe = /^type\s+(\w+)\b/gm
   for (const match of content.matchAll(typeRe)) {
     types.push(match[1]!)
   }
@@ -259,7 +259,7 @@ function parseColumns(colsContent: string, indexes: IndexDef[]): ColumnDef[] {
     if (trimmed === "" || trimmed === ",") continue
 
     // Check if this starts a new column definition
-    const colStart = trimmed.match(/^(\w+)\s*:\s*(text|integer)\s*\(/)
+    const colStart = trimmed.match(/^(\w+)\s*:\s*(text|integer|real)\s*\(/)
     if (colStart) {
       // Flush previous column
       if (currentCol) {
@@ -284,10 +284,10 @@ function parseColumns(colsContent: string, indexes: IndexDef[]): ColumnDef[] {
 
 function parseColumnFromChain(name: string, fullChain: string, _indexes: IndexDef[]): ColumnDef | null {
   // Extract type and mode
-  const typeMatch = fullChain.match(/:\s*(text|integer)\s*\(([^)]*)\)/)
+  const typeMatch = fullChain.match(/:\s*(text|integer|real)\s*\(([^)]*)\)/)
   if (!typeMatch) return null
 
-  const type = typeMatch[1] as "text" | "integer"
+  const type = typeMatch[1] as "text" | "integer" | "real"
   const typeArgs = typeMatch[2]!
   const mode = typeArgs.match(/mode:\s*["'](\w+)["']/)
 
@@ -424,6 +424,10 @@ function mapColumnToMySQL(col: ColumnDef, allIndexedColumns: Set<string>): strin
     return "int()"
   }
 
+  if (col.type === "real") {
+    return "double()"
+  }
+
   return "text()"
 }
 
@@ -511,6 +515,7 @@ function getMysqlImports(tables: TableDef[]): string[] {
       else if (mysqlType.startsWith("int")) imports.add("int")
       else if (mysqlType.startsWith("boolean")) imports.add("boolean")
       else if (mysqlType.startsWith("text")) imports.add("text")
+      else if (mysqlType.startsWith("double")) imports.add("double")
     }
     if (table.indexes.length > 0) imports.add("index")
     if (table.compositePK) imports.add("primaryKey")
@@ -568,6 +573,9 @@ function generateFileContent(sourceFile: SourceFile, allFiles: SourceFile[]): st
     let relPath: string
     if (typeImport.isAbsoluteResolved) {
       // Already relative to OUTPUT_DIR
+      relPath = typeImport.from
+    } else if (!typeImport.from.startsWith(".")) {
+      // Absolute path or module import (like @opencode-ai/core/...)
       relPath = typeImport.from
     } else {
       // Resolve the original import path relative to source file, then compute from OUTPUT_DIR

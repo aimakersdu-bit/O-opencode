@@ -60,11 +60,13 @@ export const Model = Schema.Struct({
   variants: Schema.optional(
     Schema.Record(
       Schema.String,
-      Schema.StructWithRest(
-        Schema.Struct({
-          disabled: Schema.optional(Schema.Boolean).annotate({ description: "Disable this variant for the model" }),
-        }),
-        [Schema.Record(Schema.String, Schema.Any)],
+      Schema.suspend(() =>
+        Schema.StructWithRest(
+          Schema.Struct({
+            disabled: Schema.optional(Schema.Boolean).annotate({ description: "Disable this variant for the model" }),
+          }),
+          [Schema.Record(Schema.String, Schema.Any)],
+        )
       ),
     ).annotate({ description: "Variant-specific configuration" }),
   ),
@@ -79,38 +81,40 @@ export const Info = Schema.Struct({
   whitelist: Schema.optional(Schema.mutable(Schema.Array(Schema.String))),
   blacklist: Schema.optional(Schema.mutable(Schema.Array(Schema.String))),
   options: Schema.optional(
-    Schema.StructWithRest(
-      Schema.Struct({
-        apiKey: Schema.optional(Schema.String),
-        baseURL: Schema.optional(Schema.String),
-        enterpriseUrl: Schema.optional(Schema.String).annotate({
-          description: "GitHub Enterprise URL for copilot authentication",
-        }),
-        setCacheKey: Schema.optional(Schema.Boolean).annotate({
-          description: "Enable promptCacheKey for this provider (default false)",
-        }),
-        timeout: Schema.optional(
-          Schema.Union([PositiveInt, Schema.Literal(false)]).annotate({
+    Schema.suspend(() =>
+      Schema.StructWithRest(
+        Schema.Struct({
+          apiKey: Schema.optional(Schema.String),
+          baseURL: Schema.optional(Schema.String),
+          enterpriseUrl: Schema.optional(Schema.String).annotate({
+            description: "GitHub Enterprise URL for copilot authentication",
+          }),
+          setCacheKey: Schema.optional(Schema.Boolean).annotate({
+            description: "Enable promptCacheKey for this provider (default false)",
+          }),
+          timeout: Schema.optional(
+            Schema.Union([PositiveInt, Schema.Literal(false)]).annotate({
+              description: "Timeout in milliseconds for full requests to this provider. Set to false to disable timeout.",
+            }),
+          ).annotate({
             description: "Timeout in milliseconds for full requests to this provider. Set to false to disable timeout.",
           }),
-        ).annotate({
-          description: "Timeout in milliseconds for full requests to this provider. Set to false to disable timeout.",
-        }),
-        headerTimeout: Schema.optional(
-          Schema.Union([PositiveInt, Schema.Literal(false)]).annotate({
+          headerTimeout: Schema.optional(
+            Schema.Union([PositiveInt, Schema.Literal(false)]).annotate({
+              description:
+                "Timeout in milliseconds to wait for response headers. Provider integrations may set defaults. Set to false to disable timeout.",
+            }),
+          ).annotate({
             description:
               "Timeout in milliseconds to wait for response headers. Provider integrations may set defaults. Set to false to disable timeout.",
           }),
-        ).annotate({
-          description:
-            "Timeout in milliseconds to wait for response headers. Provider integrations may set defaults. Set to false to disable timeout.",
+          chunkTimeout: Schema.optional(PositiveInt).annotate({
+            description:
+              "Timeout in milliseconds between streamed SSE chunks for this provider. If no chunk arrives within this window, the request is aborted.",
+          }),
         }),
-        chunkTimeout: Schema.optional(PositiveInt).annotate({
-          description:
-            "Timeout in milliseconds between streamed SSE chunks for this provider. If no chunk arrives within this window, the request is aborted.",
-        }),
-      }),
-      [Schema.Record(Schema.String, Schema.Any)],
+        [Schema.Record(Schema.String, Schema.Any)],
+      )
     ),
   ),
   models: Schema.optional(Schema.Record(Schema.String, Model)),

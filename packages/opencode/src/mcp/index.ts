@@ -162,7 +162,7 @@ function convertMcpTool(mcpTool: MCPToolDef, client: MCPClient, timeout?: number
   const schema: JSONSchema7 = {
     ...(inputSchema as JSONSchema7),
     type: "object",
-    properties: (inputSchema.properties ?? {}) as JSONSchema7["properties"],
+    properties: (inputSchema?.properties ?? {}) as JSONSchema7["properties"],
     additionalProperties: false,
   }
 

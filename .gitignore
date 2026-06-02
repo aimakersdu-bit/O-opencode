@@ -20,6 +20,7 @@ refs
 Session.vim
 /opencode.json
 a.out
+packages/opencode/scratch
 target
 .scripts
 .direnv/

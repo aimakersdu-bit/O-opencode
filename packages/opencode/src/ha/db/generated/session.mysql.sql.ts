@@ -1,7 +1,7 @@
 // AUTO-GENERATED — do not edit manually
 // Source: src/session/session.sql.ts
 
-import { bigint, index, int, json, mysqlTable, primaryKey, text, varchar } from "drizzle-orm/mysql-core"
+import { bigint, double, index, int, json, mysqlTable, primaryKey, text, varchar } from "drizzle-orm/mysql-core"
 import { ProjectTable } from "./project.mysql.sql"
 import type { MessageV2 } from "../../../session/message-v2"
 import type { SessionMessage } from "@opencode-ai/core/session-message"
@@ -33,6 +33,13 @@ export const SessionTable = mysqlTable(
     summary_deletions: int(),
     summary_files: int(),
     summary_diffs: json().$type<Snapshot.FileDiff[]>(),
+    metadata: json().$type<Record<string, unknown>>(),
+    cost: double().notNull().default(0),
+    tokens_input: int().notNull().default(0),
+    tokens_output: int().notNull().default(0),
+    tokens_reasoning: int().notNull().default(0),
+    tokens_cache_read: int().notNull().default(0),
+    tokens_cache_write: int().notNull().default(0),
     revert: json().$type<{ messageID: MessageID; partID?: PartID; snapshot?: string; diff?: string }>(),
     permission: json().$type<Permission.Ruleset>(),
     agent: text(),

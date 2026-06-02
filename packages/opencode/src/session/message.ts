@@ -104,16 +104,18 @@ export const Info = Schema.Struct({
     sessionID: SessionID,
     tool: Schema.Record(
       Schema.String,
-      Schema.StructWithRest(
-        Schema.Struct({
-          title: Schema.String,
-          snapshot: Schema.optional(Schema.String),
-          time: Schema.Struct({
-            start: NonNegativeInt,
-            end: NonNegativeInt,
+      Schema.suspend(() =>
+        Schema.StructWithRest(
+          Schema.Struct({
+            title: Schema.String,
+            snapshot: Schema.optional(Schema.String),
+            time: Schema.Struct({
+              start: NonNegativeInt,
+              end: NonNegativeInt,
+            }),
           }),
-        }),
-        [Schema.Record(Schema.String, Schema.Unknown)],
+          [Schema.Record(Schema.String, Schema.Unknown)],
+        )
       ),
     ),
     assistant: Schema.optional(

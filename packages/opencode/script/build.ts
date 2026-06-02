@@ -180,6 +180,77 @@ if (!skipInstall) {
   await $`bun install --os="*" --cpu="*" @opentui/core@${pkg.dependencies["@opentui/core"]}`
   await $`bun install --os="*" --cpu="*" @parcel/watcher@${pkg.dependencies["@parcel/watcher"]}`
 }
+
+// Ensure all optional platform dependencies of @opentui/core are symlinked
+// in node_modules/@opentui so that Bun's bundler can resolve and embed them
+// during cross-compilation for different target platforms.
+const opentuiCoreDir = path.resolve(dir, "node_modules/@opentui/core")
+if (fs.existsSync(opentuiCoreDir)) {
+  const opentuiVersion = JSON.parse(fs.readFileSync(path.join(opentuiCoreDir, "package.json"), "utf8")).version
+  const platforms = [
+    { os: "darwin", arch: "x64" },
+    { os: "darwin", arch: "arm64" },
+    { os: "linux", arch: "x64" },
+    { os: "linux", arch: "arm64" },
+    { os: "win32", arch: "x64" },
+    { os: "win32", arch: "arm64" },
+  ]
+  const opentuiScopeDir = path.resolve(dir, "node_modules/@opentui")
+  if (!fs.existsSync(opentuiScopeDir)) {
+    fs.mkdirSync(opentuiScopeDir, { recursive: true })
+  }
+  for (const plat of platforms) {
+    const pkgName = `core-${plat.os}-${plat.arch}`
+    const targetLink = path.join(opentuiScopeDir, pkgName)
+    if (!fs.existsSync(targetLink)) {
+      // Find the package in the workspace root .bun directory
+      const bunPkgPath = path.resolve(
+        dir,
+        `../../node_modules/.bun/@opentui+${pkgName}@${opentuiVersion}/node_modules/@opentui/${pkgName}`
+      )
+      if (fs.existsSync(bunPkgPath)) {
+        console.log(`Symlinking ${pkgName} -> ${bunPkgPath}`)
+        fs.symlinkSync(bunPkgPath, targetLink, "dir")
+      } else {
+        const localBunPkgPath = path.resolve(
+          dir,
+          `node_modules/.bun/@opentui+${pkgName}@${opentuiVersion}/node_modules/@opentui/${pkgName}`
+        )
+        if (fs.existsSync(localBunPkgPath)) {
+          console.log(`Symlinking ${pkgName} -> ${localBunPkgPath}`)
+          fs.symlinkSync(localBunPkgPath, targetLink, "dir")
+        }
+      }
+    }
+  }
+
+  // Pre-build assertion: verify all target platform native libraries are resolvable
+  const nativeLibNames: Record<string, string> = {
+    darwin: "libopentui.dylib",
+    linux: "libopentui.so",
+    win32: "opentui.dll",
+  }
+  for (const item of targets) {
+    const pkgName = `core-${item.os}-${item.arch}`
+    const pkgDir = path.join(opentuiScopeDir, pkgName)
+    const nativeLib = nativeLibNames[item.os] ?? "libopentui.so"
+    const nativeLibPath = path.join(pkgDir, nativeLib)
+    if (!fs.existsSync(pkgDir)) {
+      console.error(`❌ FATAL: @opentui/${pkgName} not found at ${pkgDir}`)
+      console.error(`   Cross-compilation for ${item.os}-${item.arch} will produce a broken binary.`)
+      console.error(`   Run: bun install --os="*" --cpu="*" @opentui/core@${opentuiVersion}`)
+      process.exit(1)
+    }
+    if (!fs.existsSync(nativeLibPath)) {
+      console.error(`❌ FATAL: Native library ${nativeLib} not found in @opentui/${pkgName}`)
+      console.error(`   Expected at: ${nativeLibPath}`)
+      process.exit(1)
+    }
+    const libStat = fs.statSync(nativeLibPath)
+    console.log(`✅ Pre-build check: @opentui/${pkgName}/${nativeLib} (${(libStat.size / 1024 / 1024).toFixed(1)}MB)`)
+  }
+}
+
 for (const item of targets) {
   const name = [
     pkg.name,
@@ -209,7 +280,7 @@ for (const item of targets) {
     plugins: [plugin],
     external: ["node-gyp"],
     format: "esm",
-    minify: true,
+    minify: false,
     sourcemap: sourcemapsFlag ? "linked" : "none",
     splitting: true,
     compile: {
@@ -248,6 +319,21 @@ for (const item of targets) {
       process.exit(1)
     }
   }
+
+  // Post-build assertion: verify the compiled binary embeds the correct platform native library.
+  // This catches cross-compilation issues where the bundler picks up the wrong platform's FFI lib.
+  const binaryPath = `dist/${name}/bin/opencode${item.os === "win32" ? ".exe" : ""}`
+  const expectedPkgRef = `@opentui/core-${item.os}-${item.arch}`
+  const expectedNativeLib = item.os === "darwin" ? "libopentui.dylib" : item.os === "win32" ? "opentui.dll" : "libopentui.so"
+  const binaryContent = await Bun.file(binaryPath).arrayBuffer()
+  const binaryStr = Buffer.from(binaryContent).toString("utf8", 0, Math.min(binaryContent.byteLength, 200 * 1024 * 1024))
+  if (!binaryStr.includes(expectedNativeLib)) {
+    console.error(`❌ FATAL: Compiled binary ${name} does not contain embedded ${expectedNativeLib}`)
+    console.error(`   The native FFI library for ${item.os}-${item.arch} was not bundled.`)
+    console.error(`   Verify that @opentui/core-${item.os}-${item.arch} is symlinked in node_modules/@opentui/`)
+    process.exit(1)
+  }
+  console.log(`✅ Post-build check: ${name} embeds ${expectedNativeLib}`)
 
   await $`rm -rf ./dist/${name}/bin/tui`
   await Bun.file(`dist/${name}/package.json`).write(

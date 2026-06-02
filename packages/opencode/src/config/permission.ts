@@ -13,27 +13,29 @@ export type Rule = Schema.Schema.Type<typeof Rule>
 // Known permission keys get explicit types in the Effect schema for generated
 // docs/types. Runtime config parsing uses Effect's `propertyOrder: "original"`
 // parse option so user key order is preserved for permission precedence.
-const InputObject = Schema.StructWithRest(
-  Schema.Struct({
-    read: Schema.optional(Rule),
-    edit: Schema.optional(Rule),
-    glob: Schema.optional(Rule),
-    grep: Schema.optional(Rule),
-    list: Schema.optional(Rule),
-    bash: Schema.optional(Rule),
-    task: Schema.optional(Rule),
-    external_directory: Schema.optional(Rule),
-    todowrite: Schema.optional(Action),
-    question: Schema.optional(Action),
-    webfetch: Schema.optional(Action),
-    websearch: Schema.optional(Action),
-    repo_clone: Schema.optional(Rule),
-    repo_overview: Schema.optional(Rule),
-    lsp: Schema.optional(Rule),
-    doom_loop: Schema.optional(Action),
-    skill: Schema.optional(Rule),
-  }),
-  [Schema.Record(Schema.String, Rule)],
+const InputObject = Schema.suspend(() =>
+  Schema.StructWithRest(
+    Schema.Struct({
+      read: Schema.optional(Rule),
+      edit: Schema.optional(Rule),
+      glob: Schema.optional(Rule),
+      grep: Schema.optional(Rule),
+      list: Schema.optional(Rule),
+      bash: Schema.optional(Rule),
+      task: Schema.optional(Rule),
+      external_directory: Schema.optional(Rule),
+      todowrite: Schema.optional(Action),
+      question: Schema.optional(Action),
+      webfetch: Schema.optional(Action),
+      websearch: Schema.optional(Action),
+      repo_clone: Schema.optional(Rule),
+      repo_overview: Schema.optional(Rule),
+      lsp: Schema.optional(Rule),
+      doom_loop: Schema.optional(Action),
+      skill: Schema.optional(Rule),
+    }),
+    [Schema.Record(Schema.String, Rule)],
+  )
 )
 
 // Input the user writes in config: either a single Action (shorthand for "*")

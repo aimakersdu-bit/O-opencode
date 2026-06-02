@@ -15,14 +15,16 @@ const KeyStroke = Schema.Struct({
   hyper: Schema.optional(Schema.Boolean),
 })
 
-const BindingObject = Schema.StructWithRest(
-  Schema.Struct({
-    key: Schema.Union([Schema.String, KeyStroke]),
-    event: Schema.optional(Schema.Literals(["press", "release"])),
-    preventDefault: Schema.optional(Schema.Boolean),
-    fallthrough: Schema.optional(Schema.Boolean),
-  }),
-  [Schema.Record(Schema.String, Schema.Unknown)],
+const BindingObject = Schema.suspend(() =>
+  Schema.StructWithRest(
+    Schema.Struct({
+      key: Schema.Union([Schema.String, KeyStroke]),
+      event: Schema.optional(Schema.Literals(["press", "release"])),
+      preventDefault: Schema.optional(Schema.Boolean),
+      fallthrough: Schema.optional(Schema.Boolean),
+    }),
+    [Schema.Record(Schema.String, Schema.Unknown)],
+  )
 )
 
 const BindingItem = Schema.Union([Schema.String, KeyStroke, BindingObject])

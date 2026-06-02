@@ -192,30 +192,34 @@ export const Info = Schema.Struct({
     description: "Custom username to display in conversations instead of system username",
   }),
   mode: Schema.optional(
-    Schema.StructWithRest(
-      Schema.Struct({
-        build: Schema.optional(ConfigAgent.Info),
-        plan: Schema.optional(ConfigAgent.Info),
-      }),
-      [Schema.Record(Schema.String, ConfigAgent.Info)],
+    Schema.suspend(() =>
+      Schema.StructWithRest(
+        Schema.Struct({
+          build: Schema.optional(ConfigAgent.Info),
+          plan: Schema.optional(ConfigAgent.Info),
+        }),
+        [Schema.Record(Schema.String, ConfigAgent.Info)],
+      )
     ),
   ).annotate({ description: "@deprecated Use `agent` field instead." }),
   agent: Schema.optional(
-    Schema.StructWithRest(
-      Schema.Struct({
-        // primary
-        plan: Schema.optional(ConfigAgent.Info),
-        build: Schema.optional(ConfigAgent.Info),
-        // subagent
-        general: Schema.optional(ConfigAgent.Info),
-        explore: Schema.optional(ConfigAgent.Info),
-        scout: Schema.optional(ConfigAgent.Info),
-        // specialized
-        title: Schema.optional(ConfigAgent.Info),
-        summary: Schema.optional(ConfigAgent.Info),
-        compaction: Schema.optional(ConfigAgent.Info),
-      }),
-      [Schema.Record(Schema.String, ConfigAgent.Info)],
+    Schema.suspend(() =>
+      Schema.StructWithRest(
+        Schema.Struct({
+          // primary
+          plan: Schema.optional(ConfigAgent.Info),
+          build: Schema.optional(ConfigAgent.Info),
+          // subagent
+          general: Schema.optional(ConfigAgent.Info),
+          explore: Schema.optional(ConfigAgent.Info),
+          scout: Schema.optional(ConfigAgent.Info),
+          // specialized
+          title: Schema.optional(ConfigAgent.Info),
+          summary: Schema.optional(ConfigAgent.Info),
+          compaction: Schema.optional(ConfigAgent.Info),
+        }),
+        [Schema.Record(Schema.String, ConfigAgent.Info)],
+      )
     ),
   ).annotate({ description: "Agent configuration, see https://opencode.ai/docs/agents" }),
   provider: Schema.optional(Schema.Record(Schema.String, ConfigProvider.Info)).annotate({

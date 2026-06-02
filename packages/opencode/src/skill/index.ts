@@ -43,12 +43,14 @@ export const Info = Schema.Struct({
 })
 export type Info = Schema.Schema.Type<typeof Info>
 
-const Issue = Schema.StructWithRest(
-  Schema.Struct({
-    message: Schema.String,
-    path: Schema.Array(Schema.String),
-  }),
-  [Schema.Record(Schema.String, Schema.Unknown)],
+const Issue = Schema.suspend(() =>
+  Schema.StructWithRest(
+    Schema.Struct({
+      message: Schema.String,
+      path: Schema.Array(Schema.String),
+    }),
+    [Schema.Record(Schema.String, Schema.Unknown)],
+  )
 )
 
 function isSkillFrontmatter(data: unknown): data is { name: string; description?: string } {

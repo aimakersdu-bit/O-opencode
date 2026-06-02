@@ -3,12 +3,14 @@ export * as ConfigError from "./error"
 import { NamedError } from "@opencode-ai/core/util/error"
 import { Schema } from "effect"
 
-const Issue = Schema.StructWithRest(
-  Schema.Struct({
-    message: Schema.String,
-    path: Schema.Array(Schema.String),
-  }),
-  [Schema.Record(Schema.String, Schema.Unknown)],
+const Issue = Schema.suspend(() =>
+  Schema.StructWithRest(
+    Schema.Struct({
+      message: Schema.String,
+      path: Schema.Array(Schema.String),
+    }),
+    [Schema.Record(Schema.String, Schema.Unknown)],
+  )
 )
 
 export const JsonError = NamedError.create("ConfigJsonError", {
