@@ -229,6 +229,49 @@ const jsonSchema = isRawSchema
 
 ---
 
+## ISSUE-005: 隔离测试沙盒冷启动下 SQLite 数据库迁移导致启动超时
+
+| 字段 | 内容 |
+|------|------|
+| **发现时间** | 2026-06-02 |
+| **影响范围** | 集成测试沙盒环境 / 资源受限私有化部署冷启动 |
+| **严重程度** | P2 - 测试用例偶发超时失败 |
+| **状态** | ✅ 已修复 |
+| **修复文件** | `packages/opencode/test/cli/serve/serve-process.test.ts` |
+
+### 现象
+
+在运行集成测试 `bun test test/cli/serve/serve-process.test.ts` 时，首个启动服务测试用例因超时异常失败：
+
+```
+error: opencode serve did not become ready within 15000ms
+stderr (last 2000):
+Performing one time database migration, may take a few minutes...
+sqlite-migration:done
+Database migration complete.
+```
+
+### 根因分析
+
+1. **全新临时沙盒**：集成测试中每个测试用例都会在 `/tmp/oc-cli-xxxx` 下新建一个临时的虚拟环境 `OPENCODE_TEST_HOME` 作为数据存储路径。
+2. **迁移耗时被低估**：当 `opencode serve` 启动时，由于检测到全新的干净数据库，会自动触发完整的 SQLite 表结构建表及版本迁移脚本（`Performing one time database migration...`）。
+3. **冷启动超时**：在 I/O 资源紧张（多任务并行、云编译、虚拟机）的容器和沙盒环境下，此 SQLite 全量冷启动迁移阶段的耗时有时会高达 17-20 秒，从而直接突破了测试框架底层默认的 15 秒（15,000 毫秒）的 `readyTimeoutMs` 超时设定，导致首个冷启动用例发生假阳性崩溃。而后续测试用例因为共享已就绪的 DB，仅需 5 秒即可就绪，呈现绿灯通过状态。
+
+### 修复方案
+
+在集成测试的服务器引导参数中，全面支持并显式配置 `readyTimeoutMs` 保证数据库迁移有充分的时间窗口完成，将所有 `opencode.serve` 实例的就绪检测等待门槛提升至安全阈值：
+
+```typescript
+const server = yield* opencode.serve({ readyTimeoutMs: 45_000 })
+```
+
+### 预防措施
+
+- 对于需要隔离执行、挂载干净虚拟 `HOME` 目录的集成测试用例，`opencode.serve()` 应当显式增加 `readyTimeoutMs: 45_000` 或更高，为数据库冷启动预留出充分的时间缓存。
+- 在私有服务器冷启动部署过程中，若同样遇到 CPU/硬盘性能瓶颈导致迁移阻塞，应根据实际环境调整宿主启动监测超时。
+
+---
+
 ## 快速排查 Checklist
 
 遇到私有化部署问题时，按以下顺序排查：
