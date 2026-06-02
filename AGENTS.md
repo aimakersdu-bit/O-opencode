@@ -147,5 +147,5 @@ Use when: 3+ files, API/schema changes, >30 min work, or cross-cutting concerns.
 
 Steps: Setup (@pm + worktree) -> Plan (with conditional Test Design) -> @check (incl. testability) + @simplify review -> Split for @make -> @test writes failing tests (RED) -> @make implements (TDD: RED→GREEN) -> @check + @simplify review.
 
-Read `.opencode/docs/multi-agent-workflow.md` for task splitting spec, integration contracts, and example format.
+Read `docs/developer/multi-agent-workflow.md` for task splitting spec, integration contracts, and example format.
 
