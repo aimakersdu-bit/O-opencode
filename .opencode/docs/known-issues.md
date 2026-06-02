@@ -174,6 +174,61 @@ TS2304: Cannot find name 'InfoData'
 
 ---
 
+## ISSUE-004: 插件自定义工具参数为原始 JSON Schema 时在未混淆构建中导致运行时崩溃
+
+| 字段 | 内容 |
+|------|------|
+| **发现时间** | 2026-06-02 |
+| **影响范围** | 私有化部署（内网 CentOS 开启 `DISABLE_WEB_TOOLS` 时） |
+| **严重程度** | P0 - 问答交互启动即崩溃 |
+| **状态** | ✅ 已修复 |
+| **修复文件** | `packages/opencode/src/tool/registry.ts` |
+
+### 现象
+
+在内网 CentOS 环境中（开启了 `DISABLE_WEB_TOOLS=true` 以禁用联网搜索），进入问答交互或在命令中加载自定义工具时，系统立刻抛出如下崩溃堆栈：
+
+```
+TypeError: undefined is not an object (evaluating 'ast.encoding')
+  at getLastEncoding (/$bunfs/root/chunk-eykeshzk.js:15908:13)
+  at recur4 (/$bunfs/root/chunk-eykeshzk.js:18169:34)
+  at fromASTs (/$bunfs/root/chunk-eykeshzk.js:18147:23)
+  at fromAST (/$bunfs/root/chunk-eykeshzk.js:18136:15)
+  at toJsonSchemaDocument2 (/$bunfs/root/chunk-eykeshzk.js:32416:30)
+  at fromSchema (/$bunfs/root/chunk-9mzyz3ya.js:30362:55)
+  at SessionTools.resolve (/$bunfs/root/chunk-9mzyz3ya.js:36455:52)
+```
+
+### 根因分析
+
+1. **原始 JSON 覆盖**：在 `packages/opencode/src/plugin/claw.ts` 插件的 `"tool.definition"` 钩子中，当 `DISABLE_WEB_TOOLS` 启用时，它将 `websearch` / `webfetch` / `fetch` 工具的 `output.parameters` 覆盖写为了一个原始的 JSON Schema 对象（`{ type: "object", properties: {}, ... }`），而**非**标准的 Effect Schema 声明。
+2. **重置触发**：在框架层 `packages/opencode/src/tool/registry.ts` 的 `tools` 迭代器中，检测到插件触发后的 `output.parameters !== tool.parameters`（由于原始 JSON 覆盖），框架会判定参数结构已被重写，从而将 `jsonSchema` 置为 `undefined` 以期重新从 `parameters` 中生成对应的 JSON Schema。
+3. **AST 获取崩溃**：当系统在运行时阶段（`SessionTools.resolve`）试图读取工具信息时，因 `jsonSchema` 为 `undefined`，被迫回退调用 `fromSchema(tool.parameters)`，并最终通过 `Schema.toJsonSchemaDocument` 对 `parameters` 解析。由于 `parameters` 此时是插件覆盖后的一段原始 JSON 对象，根本不是合法的 Effect Schema 实例，不存在 `ast` 属性（即 `schema.ast` 为 `undefined`），所以在底层的 `getLastEncoding(ast)` 中直接触发了试图从 `undefined` 上读取 `.encoding` 属性的异常。
+
+### 修复方案
+
+在 `registry.ts` 处理插件工具定义的阶段，增加一道防护机制：
+通过 `Schema.isSchema(output.parameters)` 判断返回值是标准的 Effect Schema 还是原始的 JSON Schema 对象。
+- **若是原始 JSON Schema**：说明插件使用了底层纯 JSON 覆盖。此时我们将该对象直接当成 `jsonSchema` 赋给规范输出以供大模型交互使用，防止回退执行 `fromSchema`。同时，将 `parameters` 覆写为合法的安全占位符 `Schema.Unknown`，彻底阻断任何试图读取 AST 导致崩溃的漏洞。
+- **若是 Effect Schema**：保持原有模式正常编译转化。
+
+```typescript
+const isRawSchema = !Schema.isSchema(output.parameters)
+const parameters = isRawSchema ? Schema.Unknown : output.parameters
+const jsonSchema = isRawSchema
+  ? (output.parameters as unknown as JSONSchema7)
+  : output.parameters === tool.parameters || output.jsonSchema !== tool.jsonSchema
+    ? output.jsonSchema
+    : undefined
+```
+
+### 预防措施
+
+- 编写插件自定义工具定义时，推荐始终优先采用标准的 Zod 或标准的 Effect Schema。
+- 对于采用原始 JSON 重写的特殊边缘场景（如动态注入假字段等），依靠 `registry.ts` 中集成的 `Schema.isSchema` 拦截验证，可以提供完美的框架层兼容保障。
+
+---
+
 ## 快速排查 Checklist
 
 遇到私有化部署问题时，按以下顺序排查：
