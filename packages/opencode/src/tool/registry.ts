@@ -337,8 +337,11 @@ export const layer: Layer.Layer<
             jsonSchema: tool.jsonSchema,
           }
           yield* plugin.trigger("tool.definition", { toolID: tool.id }, output)
-          const jsonSchema =
-            output.parameters === tool.parameters || output.jsonSchema !== tool.jsonSchema
+          const isRawSchema = !Schema.isSchema(output.parameters)
+          const parameters = isRawSchema ? Schema.Unknown : output.parameters
+          const jsonSchema = isRawSchema
+            ? (output.parameters as unknown as JSONSchema7)
+            : output.parameters === tool.parameters || output.jsonSchema !== tool.jsonSchema
               ? output.jsonSchema
               : undefined
           return {
@@ -350,7 +353,7 @@ export const layer: Layer.Layer<
             ]
               .filter(Boolean)
               .join("\n"),
-            parameters: output.parameters,
+            parameters,
             jsonSchema,
             execute: tool.execute,
             formatValidationError: tool.formatValidationError,
