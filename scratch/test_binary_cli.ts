@@ -93,6 +93,90 @@ try {
 }
 console.log(`----------------------------------------`)
 
+// 6. Verify startup serve under private intranet environment configuration
+console.log(`[Test 6] Executing serve under private intranet env...`)
+try {
+  const proc = Bun.spawn([binaryPath, "serve", "--port", "0"], {
+    env: {
+      ...process.env,
+      OPENCODE_DISABLE_MODEL_FETCH: "true",
+      OPENCODE_DISABLE_LSP_DOWNLOAD: "true",
+      OPENCODE_DISABLE_AUTOUPDATE: "true",
+      OPENCODE_DISABLE_WEB_TOOLS: "true", // Crucial: triggers the Claw Plugin JSON Schema override crash bug!
+      OPENCODE_TOKEN_SERVICE_URL: "http://10.88.0.237:5000/user/validate",
+      OPENCODE_PUBLIC_KEY: "MIGfMA0GCSqGSIb3DQEBAQUAA4GNADCBiQKBgQCVSaVkCjKRLNS0INTaDk68HJh01h/vbc1YwcWPiYvjxW1cdW7GQ1Obuwddg/5zGFA/M8skLyxsnX0UAshlQTvknpYv7EQIDAQAB",
+      OPENCODE_TARGET_URL_PREFIX: "http://10.88.0.237:5000",
+      // Resiliency to user typo/wrap in their terminal command
+      OPENCODE_DISABLEKEN_SERVICE_URL: "http://10.88.0.237:5000/user/validate",
+      TOKEN_PUBLIC_KEY: "MIGfMA0GCSqGSIb3DQEBAQUAA4GNADCBiQKBgQCVSaVkCjKRLNS0INTaDk68HJh01h/vbc1YwcWPiYvjxW1cdW7GQ1Obuwddg/5zGFA/M8skLyxsnX0UAshlQTvknpYv7EQIDAQAB",
+      TARGET_URL_PREFIX: "http://10.88.0.237:5000",
+    },
+    stdout: "pipe",
+    stderr: "pipe",
+  })
+
+  // Watch stdout for "listening on http://"
+  const reader = proc.stdout.getReader()
+  const decoder = new TextDecoder()
+  let buffer = ""
+  let started = false
+  let url = ""
+
+  // Set a timeout of 15 seconds
+  const timeout = setTimeout(() => {
+    if (!started) {
+      console.error("❌ Serve did not start within 15 seconds")
+      failures++
+      proc.kill()
+    }
+  }, 15000)
+
+  while (true) {
+    const { value, done } = await reader.read()
+    if (done) break
+    buffer += decoder.decode(value, { stream: true })
+    const match = buffer.match(/listening on (http:\/\/([^\s:]+):(\d+))/)
+    if (match) {
+      url = match[1]
+      started = true
+      console.log(`Serve successfully started on ${url}`)
+      break
+    }
+  }
+
+  clearTimeout(timeout)
+
+  if (started) {
+    // Ping the health check endpoint
+    const res = await fetch(`${url}/global/health`)
+    const body = await res.json()
+    if (res.status === 200 && body) {
+      console.log(`✅ Private Env Serve Verification: Passed`)
+    } else {
+      console.error(`❌ Health check failed: status ${res.status}`)
+      failures++
+    }
+    proc.kill()
+    await proc.exited
+  } else {
+    // Print stderr logs if startup failed
+    const stderrReader = proc.stderr.getReader()
+    let stderrText = ""
+    while (true) {
+      const { value, done } = await stderrReader.read()
+      if (done) break
+      stderrText += decoder.decode(value)
+    }
+    console.error(`❌ Serve startup failed. Stderr:\n${stderrText}`)
+    failures++
+    proc.kill()
+  }
+} catch (e) {
+  console.error(`❌ Serve Command Failed to run:`, e)
+  failures++
+}
+console.log(`----------------------------------------`)
+
 console.log(`\n=== Compiled Binary Validation Completed ===`)
 if (failures === 0) {
   console.log(`🎉 ALL BINARY INTEGRATION TESTS PASSED SUCCESSFULLY! 🎉`)
@@ -101,3 +185,4 @@ if (failures === 0) {
   console.error(`❌ ${failures} TEST(S) FAILED.`)
   process.exit(1)
 }
+

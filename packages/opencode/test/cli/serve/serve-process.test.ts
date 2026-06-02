@@ -58,4 +58,37 @@ describe("opencode serve (subprocess)", () => {
       }),
     60_000,
   )
+
+  // Test Case for the private intranet deployment environment to verify startup and prevent regression of FFI / raw JSON schema crashes.
+  cliIt.live(
+    "starts successfully under private intranet environment configuration",
+    ({ opencode }) =>
+      Effect.gen(function* () {
+        const server = yield* opencode.serve({
+          env: {
+            OPENCODE_DISABLE_MODEL_FETCH: "true",
+            OPENCODE_DISABLE_LSP_DOWNLOAD: "true",
+            OPENCODE_DISABLE_AUTOUPDATE: "true",
+            OPENCODE_DISABLE_WEB_TOOLS: "true", // Triggers ClawPlugin raw JSON Schema tools override hook
+            OPENCODE_TOKEN_SERVICE_URL: "http://10.88.0.237:5000/user/validate",
+            OPENCODE_PUBLIC_KEY: "MIGfMA0GCSqGSIb3DQEBAQUAA4GNADCBiQKBgQCVSaVkCjKRLNS0INTaDk68HJh01h/vbc1YwcWPiYvjxW1cdW7GQ1Obuwddg/5zGFA/M8skLyxsnX0UAshlQTvknpYv7EQIDAQAB",
+            OPENCODE_TARGET_URL_PREFIX: "http://10.88.0.237:5000",
+            // Resiliency to potential user typos or terminal wrapping:
+            OPENCODE_DISABLEKEN_SERVICE_URL: "http://10.88.0.237:5000/user/validate",
+            TOKEN_PUBLIC_KEY: "MIGfMA0GCSqGSIb3DQEBAQUAA4GNADCBiQKBgQCVSaVkCjKRLNS0INTaDk68HJh01h/vbc1YwcWPiYvjxW1cdW7GQ1Obuwddg/5zGFA/M8skLyxsnX0UAshlQTvknpYv7EQIDAQAB",
+            TARGET_URL_PREFIX: "http://10.88.0.237:5000",
+          },
+        })
+        expect(server.port).toBeGreaterThan(0)
+        expect(server.url).toMatch(/^http:\/\//)
+
+        const client = yield* HttpClient.HttpClient
+        const res = yield* client.get(`${server.url}/global/health`)
+        expect(res.status).toBe(200)
+        const body = yield* res.json
+        expect(body).toBeDefined()
+      }),
+    60_000,
+  )
 })
+
