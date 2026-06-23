@@ -29,7 +29,7 @@
     },
     "packages/app": {
       "name": "@opencode-ai/app",
-      "version": "1.14.28",
+      "version": "1.14.29",
       "dependencies": {
         "@kobalte/core": "catalog:",
         "@opencode-ai/core": "workspace:*",
@@ -259,7 +259,7 @@
     },
     "packages/desktop-electron": {
       "name": "@opencode-ai/desktop-electron",
-      "version": "1.14.28",
+      "version": "1.14.29",
       "dependencies": {
         "drizzle-orm": "catalog:",
         "effect": "catalog:",
@@ -366,7 +366,7 @@
     },
     "packages/opencode": {
       "name": "opencode",
-      "version": "1.14.28",
+      "version": "1.14.29",
       "bin": {
         "opencode": "./bin/opencode",
       },
