@@ -6,6 +6,7 @@ import { Config } from "@/config/config"
 import { Permission } from "@/permission"
 import { Plugin } from "@/plugin"
 import { Snapshot } from "@/snapshot"
+import { CodeUsage } from "@/analytics/code-usage"
 import * as Session from "./session"
 import { LLM } from "./llm"
 import { MessageV2 } from "./message-v2"
@@ -25,6 +26,16 @@ const DOOM_LOOP_THRESHOLD = 3
 const log = Log.create({ service: "session.processor" })
 
 export type Result = "compact" | "stop" | "continue"
+
+function toolFileDiffs(metadata: Record<string, any>) {
+  const value = metadata.filediffs ?? metadata.filediff
+  const list = Array.isArray(value) ? value : [value]
+  return list.flatMap((item) => {
+    const parsed = Snapshot.FileDiff.zod.safeParse(item)
+    if (!parsed.success) return []
+    return [parsed.data]
+  })
+}
 
 export type Event = LLM.Event
 
@@ -179,7 +190,7 @@ export const layer: Layer.Layer<
       ) {
         const match = yield* readToolCall(toolCallID)
         if (!match || match.part.state.status !== "running") return
-        yield* session.updatePart({
+        const part = yield* session.updatePart({
           ...match.part,
           state: {
             status: "completed",
@@ -191,6 +202,19 @@ export const layer: Layer.Layer<
             attachments: output.attachments,
           },
         })
+        const files = toolFileDiffs(output.metadata)
+        if (files.length) {
+          yield* Effect.sync(() =>
+            CodeUsage.recordTool({
+              sessionID: part.sessionID,
+              messageID: part.messageID,
+              partID: part.id,
+              tool: part.tool,
+              model: ctx.model,
+              files,
+            }),
+          )
+        }
         yield* settleToolCall(toolCallID)
       })
 
@@ -375,10 +399,13 @@ export const layer: Layer.Layer<
             })
             yield* session.updateMessage(ctx.assistantMessage)
             if (ctx.snapshot) {
-              const patch = yield* snapshot.patch(ctx.snapshot)
+              const from = ctx.snapshot
+              yield* snapshot.track()
+              const patch = yield* snapshot.patch(from)
               if (patch.files.length) {
+                const partID = PartID.ascending()
                 yield* session.updatePart({
-                  id: PartID.ascending(),
+                  id: partID,
                   messageID: ctx.assistantMessage.id,
                   sessionID: ctx.sessionID,
                   type: "patch",
@@ -448,6 +475,15 @@ export const layer: Layer.Layer<
             }
             if (value.providerMetadata) ctx.currentText.metadata = value.providerMetadata
             yield* session.updatePart(ctx.currentText)
+            yield* Effect.sync(() =>
+              CodeUsage.recordText({
+                sessionID: ctx.sessionID,
+                messageID: ctx.assistantMessage.id,
+                partID: ctx.currentText!.id,
+                model: ctx.model,
+                text: ctx.currentText!.text,
+              }),
+            )
             ctx.currentText = undefined
             return
 
@@ -462,10 +498,13 @@ export const layer: Layer.Layer<
 
       const cleanup = Effect.fn("SessionProcessor.cleanup")(function* () {
         if (ctx.snapshot) {
-          const patch = yield* snapshot.patch(ctx.snapshot)
+          const from = ctx.snapshot
+          yield* snapshot.track()
+          const patch = yield* snapshot.patch(from)
           if (patch.files.length) {
+            const partID = PartID.ascending()
             yield* session.updatePart({
-              id: PartID.ascending(),
+              id: partID,
               messageID: ctx.assistantMessage.id,
               sessionID: ctx.sessionID,
               type: "patch",

@@ -1,0 +1,24 @@
+server:
+  port: 8091
+
+spring:
+  application:
+    name: opencode-code-usage-service
+  datasource:
+    url: ${CODE_USAGE_MYSQL_URL:jdbc:mysql://127.0.0.1:3306/opencode_analytics?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai}
+    username: ${CODE_USAGE_MYSQL_USERNAME:root}
+    password: ${CODE_USAGE_MYSQL_PASSWORD:zzzccc129}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+  sql:
+    init:
+      mode: always
+      schema-locations: classpath:schema.sql
+
+mybatis:
+  mapper-locations: classpath:mapper/*.xml
+  configuration:
+    map-underscore-to-camel-case: true
+
+opencode:
+  code-usage:
+    token: ${CODE_USAGE_SERVICE_TOKEN:}

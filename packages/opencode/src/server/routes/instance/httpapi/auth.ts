@@ -1,6 +1,6 @@
 import { Effect, Encoding, Layer, Redacted, Schema } from "effect"
 import { HttpApiMiddleware, HttpApiSecurity } from "effect/unstable/httpapi"
-import { Flag } from "@opencode-ai/core/flag/flag"
+import { ServerAuth } from "@/server/auth"
 
 class Unauthorized extends Schema.TaggedErrorClass<Unauthorized>()(
   "Unauthorized",
@@ -29,14 +29,9 @@ function validateCredential<A, E, R>(
   credential: { readonly username: string; readonly password: typeof emptyCredential.password },
 ) {
   return Effect.gen(function* () {
-    if (!Flag.OPENCODE_SERVER_PASSWORD) return yield* effect
-
-    if (credential.username !== (Flag.OPENCODE_SERVER_USERNAME ?? "opencode")) {
-      return yield* new Unauthorized({ message: "Unauthorized" })
-    }
-    if (Redacted.value(credential.password) !== Flag.OPENCODE_SERVER_PASSWORD) {
-      return yield* new Unauthorized({ message: "Unauthorized" })
-    }
+    const basic = Encoding.encodeBase64(`${credential.username}:${Redacted.value(credential.password)}`)
+    const ok = yield* Effect.promise(() => ServerAuth.validateRequest({ authorization: `Basic ${basic}` }))
+    if (!ok) return yield* new Unauthorized({ message: "Unauthorized" })
     return yield* effect
   })
 }
@@ -65,7 +60,10 @@ export const authorizationLayer = Layer.succeed(
     basic: (effect, { credential }) => validateCredential(effect, credential),
     authToken: (effect, { credential }) =>
       Effect.gen(function* () {
-        return yield* validateCredential(effect, yield* decodeCredential(Redacted.value(credential)))
+        const value = Redacted.value(credential)
+        const bearer = yield* Effect.promise(() => ServerAuth.validateRequest({ authorization: `Bearer ${value}` }))
+        if (bearer) return yield* effect
+        return yield* validateCredential(effect, yield* decodeCredential(value))
       }),
   }),
 )

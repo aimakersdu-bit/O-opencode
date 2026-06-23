@@ -2,7 +2,7 @@ import type { Event } from "@opencode-ai/sdk/v2/client"
 import { createSimpleContext } from "@opencode-ai/ui/context"
 import { createGlobalEmitter } from "@solid-primitives/event-bus"
 import { makeEventListener } from "@solid-primitives/event-listener"
-import { batch, onCleanup, onMount } from "solid-js"
+import { batch, createEffect, createSignal, on, onCleanup, onMount } from "solid-js"
 import z from "zod"
 import { createSdkForServer } from "@/utils/server"
 import { useLanguage } from "./language"
@@ -11,6 +11,27 @@ import { useServer } from "./server"
 
 const abortError = z.object({
   name: z.literal("AbortError"),
+})
+
+const authMe = z.object({
+  required: z.boolean(),
+  authenticated: z.boolean(),
+  user: z
+    .object({
+      username: z.string(),
+      type: z.string(),
+    })
+    .optional(),
+  expiresAt: z.number().optional(),
+})
+
+const authLogin = z.object({
+  token: z.string(),
+  user: z.object({
+    username: z.string(),
+    type: z.string(),
+  }),
+  expiresAt: z.number(),
 })
 
 export const { use: useGlobalSDK, provider: GlobalSDKProvider } = createSimpleContext({
@@ -35,9 +56,133 @@ export const { use: useGlobalSDK, provider: GlobalSDKProvider } = createSimpleCo
     const currentServer = server.current
     if (!currentServer) throw new Error(language.t("error.globalSDK.noServerAvailable"))
 
+    const authStorageKey = `opencode.auth:${currentServer.http.url}`
+    const storedAuthToken = () => sessionStorage.getItem(authStorageKey) ?? undefined
+    const [authToken, setAuthToken] = createSignal<string | undefined>(storedAuthToken())
+    const [auth, setAuth] = createSignal<
+      | { status: "checking" }
+      | { status: "required"; error?: string }
+      | { status: "authenticated"; user?: { username: string; type: string }; expiresAt?: number }
+    >({ status: "checking" })
+
+    const authHeader = () => {
+      const token = authToken()
+      if (!token) return
+      return `Bearer ${token}`
+    }
+
+    const rawFetch = () => platform.fetch ?? fetch
+    const serverUrl = (pathname: string) => new URL(pathname, currentServer.http.url).toString()
+    const withAuthToken = (input: RequestInfo | URL) => {
+      const token = authToken()
+      if (!token) return input
+      const url =
+        input instanceof Request
+          ? new URL(input.url)
+          : input instanceof URL
+            ? new URL(input.toString())
+            : new URL(input, currentServer.http.url)
+      url.searchParams.set("auth_token", token)
+      return input instanceof Request ? new Request(url, input) : url
+    }
+    const withAuthFetch =
+      (base: typeof fetch): typeof fetch =>
+      ((input, init) => {
+        const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined))
+        const header = authHeader()
+        if (header) headers.set("authorization", header)
+        return base(withAuthToken(input), {
+          ...init,
+          headers,
+        })
+      }) as typeof fetch
+    const authFetch: typeof fetch = ((input, init) => {
+      const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined))
+      const header = authHeader()
+      if (header) headers.set("authorization", header)
+      return rawFetch()(input, {
+        ...init,
+        headers,
+      })
+    }) as typeof fetch
+
+    const checkAuth = async (token = authToken()) => {
+      const headers = new Headers()
+      if (token) headers.set("authorization", `Bearer ${token}`)
+      const response = await rawFetch()(serverUrl("/auth/me"), { headers })
+      const body = authMe.parse(await response.json())
+      if (!body.required || body.authenticated) {
+        setAuth({
+          status: "authenticated",
+          user: body.user,
+          expiresAt: body.expiresAt,
+        })
+        return
+      }
+      setAuth({ status: "required" })
+    }
+
+    const login = async (username: string, password: string) => {
+      const response = await rawFetch()(serverUrl("/auth/login"), {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({ username, password }),
+      }).catch(() => undefined)
+      if (!response || !response.ok) {
+        setAuth({ status: "required", error: "用户名或密码不正确" })
+        return false
+      }
+      const body = await response
+        .json()
+        .then((value) => authLogin.parse(value))
+        .catch(() => undefined)
+      if (!body) {
+        setAuth({ status: "required", error: "用户名或密码不正确" })
+        return false
+      }
+      setAuthToken(body.token)
+      sessionStorage.setItem(authStorageKey, body.token)
+      setAuth({
+        status: "authenticated",
+        user: body.user,
+        expiresAt: body.expiresAt,
+      })
+      return true
+    }
+
+    const logout = async () => {
+      const token = authToken()
+      if (token) {
+        await rawFetch()(serverUrl("/auth/logout"), {
+          method: "POST",
+          headers: {
+            authorization: `Bearer ${token}`,
+          },
+        }).catch(() => {})
+      }
+      stop()
+      setAuthToken(undefined)
+      sessionStorage.removeItem(authStorageKey)
+      setAuth({ status: "required" })
+    }
+
+    createEffect(
+      on(
+        () => server.key,
+        () => {
+          const token = storedAuthToken()
+          setAuthToken(token)
+          setAuth({ status: "checking" })
+          void checkAuth(token).catch(() => setAuth({ status: "required" }))
+        },
+      ),
+    )
+
     const eventSdk = createSdkForServer({
       signal: abort.signal,
-      fetch: eventFetch,
+      fetch: withAuthFetch(eventFetch ?? fetch),
       server: currentServer.http,
     })
     const emitter = createGlobalEmitter<{
@@ -230,13 +375,18 @@ export const { use: useGlobalSDK, provider: GlobalSDKProvider } = createSimpleCo
 
     const sdk = createSdkForServer({
       server: server.current.http,
-      fetch: platform.fetch,
+      fetch: authFetch,
       throwOnError: true,
     })
 
     return {
       url: currentServer.http.url,
       client: sdk,
+      auth: {
+        status: auth,
+        login,
+        logout,
+      },
       event: {
         on: emitter.on.bind(emitter),
         listen: emitter.listen.bind(emitter),
@@ -247,7 +397,7 @@ export const { use: useGlobalSDK, provider: GlobalSDKProvider } = createSimpleCo
         if (!s) throw new Error(language.t("error.globalSDK.serverNotAvailable"))
         return createSdkForServer({
           server: s.http,
-          fetch: platform.fetch,
+          fetch: authFetch,
           ...opts,
         })
       },

@@ -6,12 +6,20 @@ import type { ContentfulStatusCode } from "hono/utils/http-status"
 import type { ErrorHandler, MiddlewareHandler } from "hono"
 import { HTTPException } from "hono/http-exception"
 import * as Log from "@opencode-ai/core/util/log"
-import { Flag } from "@opencode-ai/core/flag/flag"
-import { basicAuth } from "hono/basic-auth"
 import { cors } from "hono/cors"
 import { compress } from "hono/compress"
+import { ServerAuth } from "./auth"
 
 const log = Log.create({ service: "server" })
+const uiAsset = /\.(?:html|js|mjs|css|map|ico|png|jpg|jpeg|gif|svg|webp|avif|woff|woff2|ttf|otf|wasm|json|txt)$/i
+
+function isWebUIRequest(method: string, path: string, accept?: string | null) {
+  if (method !== "GET" && method !== "HEAD") return false
+  if (path === "/" || path === "/index.html") return true
+  if (path.startsWith("/assets/")) return true
+  if (uiAsset.test(path)) return true
+  return accept?.includes("text/html") === true
+}
 
 export const ErrorMiddleware: ErrorHandler = (err, c) => {
   log.error("failed", {
@@ -36,17 +44,18 @@ export const ErrorMiddleware: ErrorHandler = (err, c) => {
   })
 }
 
-export const AuthMiddleware: MiddlewareHandler = (c, next) => {
+export const AuthMiddleware: MiddlewareHandler = async (c, next) => {
   // Allow CORS preflight requests to succeed without auth.
   // Browser clients sending Authorization headers will preflight with OPTIONS.
   if (c.req.method === "OPTIONS") return next()
-  const password = Flag.OPENCODE_SERVER_PASSWORD
-  if (!password) return next()
-  const username = Flag.OPENCODE_SERVER_USERNAME ?? "opencode"
-
-  if (c.req.query("auth_token")) c.req.raw.headers.set("authorization", `Basic ${c.req.query("auth_token")}`)
-
-  return basicAuth({ username, password })(c, next)
+  if (c.req.path.startsWith("/auth/")) return next()
+  if (isWebUIRequest(c.req.method, c.req.path, c.req.header("accept"))) return next()
+  const ok = await ServerAuth.validateRequest({
+    authorization: c.req.header("authorization"),
+    authToken: c.req.query("auth_token"),
+  })
+  if (ok) return next()
+  return c.json({ message: "Unauthorized" }, 401)
 }
 
 export const LoggerMiddleware: MiddlewareHandler = async (c, next) => {

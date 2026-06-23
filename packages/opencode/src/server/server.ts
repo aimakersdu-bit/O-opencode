@@ -13,6 +13,7 @@ import { InstanceRoutes } from "./routes/instance"
 import { ControlPlaneRoutes } from "./routes/control"
 import { UIRoutes } from "./routes/ui"
 import { GlobalRoutes } from "./routes/global"
+import { AuthRoutes } from "./routes/auth"
 import { WorkspaceRouterMiddleware } from "./workspace"
 import { InstanceMiddleware } from "./routes/instance/middleware"
 import { WorkspaceRoutes } from "./routes/control/workspace"
@@ -43,6 +44,7 @@ function create(opts: { cors?: string[] }) {
     .use(LoggerMiddleware)
     .use(CompressionMiddleware)
     .use(CorsMiddleware(opts))
+    .route("/auth", AuthRoutes())
     .route("/global", GlobalRoutes())
 
   const runtime = adapter.create(app)

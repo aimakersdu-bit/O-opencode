@@ -7,8 +7,12 @@ export function createSdkForServer({
 }: Omit<NonNullable<Parameters<typeof createOpencodeClient>[0]>, "baseUrl"> & {
   server: ServerConnection.HttpBase
 }) {
+  const headers = {
+    ...(config.headers instanceof Headers ? Object.fromEntries(config.headers.entries()) : config.headers),
+  }
   const auth = (() => {
     if (!server.password) return
+    if ("Authorization" in headers || "authorization" in headers) return
     return {
       Authorization: `Basic ${btoa(`${server.username ?? "opencode"}:${server.password}`)}`,
     }
@@ -17,7 +21,7 @@ export function createSdkForServer({
   return createOpencodeClient({
     ...config,
     headers: {
-      ...(config.headers instanceof Headers ? Object.fromEntries(config.headers.entries()) : config.headers),
+      ...headers,
       ...auth,
     },
     baseUrl: server.url,

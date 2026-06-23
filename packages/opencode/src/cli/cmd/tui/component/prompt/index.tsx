@@ -873,6 +873,7 @@ export function Prompt(props: PromptProps) {
     const extmarkEnd = extmarkStart + virtualText.length
 
     input.insertText(virtualText + " ")
+    input.cursorOffset = currentOffset + virtualText.length + 1
 
     const extmarkId = input.extmarks.create({
       start: extmarkStart,
@@ -915,6 +916,7 @@ export function Prompt(props: PromptProps) {
     const textToInsert = virtualText + " "
 
     input.insertText(textToInsert)
+    input.cursorOffset = currentOffset + textToInsert.length
 
     const extmarkId = input.extmarks.create({
       start: extmarkStart,
@@ -1215,7 +1217,9 @@ export function Prompt(props: PromptProps) {
                   return
                 }
 
+                const cursorOffset = input.cursorOffset
                 input.insertText(normalizedText)
+                input.cursorOffset = cursorOffset + normalizedText.length
 
                 // Force layout update and render for the pasted content
                 setTimeout(() => {

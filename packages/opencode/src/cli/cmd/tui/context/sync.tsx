@@ -363,7 +363,7 @@ export const { use: useSync, provider: SyncProvider } = createSimpleContext({
       const start = Date.now() - 30 * 24 * 60 * 60 * 1000
       const sessionListPromise = sdk.client.session
         .list({ start: start })
-        .then((x) => (x.data ?? []).toSorted((a, b) => a.id.localeCompare(b.id)))
+        .then((x) => [...(x.data ?? [])].sort((a, b) => a.id.localeCompare(b.id)))
 
       // blocking - include session.list when continuing a session
       const providersPromise = sdk.client.config.providers({ workspace }, { throwOnError: true })
@@ -483,7 +483,7 @@ export const { use: useSync, provider: SyncProvider } = createSimpleContext({
           const start = Date.now() - 30 * 24 * 60 * 60 * 1000
           const list = await sdk.client.session
             .list({ start })
-            .then((x) => (x.data ?? []).toSorted((a, b) => a.id.localeCompare(b.id)))
+            .then((x) => [...(x.data ?? [])].sort((a, b) => a.id.localeCompare(b.id)))
           setStore("session", reconcile(list))
         },
         status(sessionID: string) {
