@@ -49,6 +49,7 @@ export const AuthMiddleware: MiddlewareHandler = async (c, next) => {
   // Browser clients sending Authorization headers will preflight with OPTIONS.
   if (c.req.method === "OPTIONS") return next()
   if (c.req.path.startsWith("/auth/")) return next()
+  if (c.req.path === "/global/health") return next()
   if (isWebUIRequest(c.req.method, c.req.path, c.req.header("accept"))) return next()
   const ok = await ServerAuth.validateRequest({
     authorization: c.req.header("authorization"),

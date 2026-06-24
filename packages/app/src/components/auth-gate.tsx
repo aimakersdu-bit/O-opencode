@@ -80,10 +80,7 @@ export function AuthGate(props: ParentProps) {
               />
               <Show when={error()}>
                 {(message) => (
-                  <p
-                    class="text-12-medium text-text-on-critical-base bg-surface-critical-weak px-3 py-2 rounded-sm"
-                    classList={{ "border-l-2 border-border-critical-selected": platform.platform !== "desktop" }}
-                  >
+                  <p class="text-12-medium text-text-on-critical-base bg-surface-critical-weak px-3 py-2 rounded-sm">
                     {message()}
                   </p>
                 )}
