@@ -11,7 +11,7 @@ import { Hash } from "@opencode-ai/core/util/hash"
 
 const log = Log.create({ service: "analytics.code-usage" })
 const configFile = path.join(Global.Path.config, "server-analytics.json")
-const defaultEndpoint = "http://127.0.0.1:8091/api/opencode/code-usage/events"
+const defaultEndpoint = "http://codegen-up.qa.bx:8091/api/opencode/code-usage/events"
 
 type AuthUser = {
   username: string

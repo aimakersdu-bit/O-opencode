@@ -75,7 +75,7 @@ function LoginView() {
   async function submit() {
     if (busy()) return
     if (!username().trim() || !password()) {
-      setMessage("请输入OA区AD账号和口令")
+      setMessage("请输入AD账号和AD密码")
       return
     }
     setBusy(true)
@@ -161,7 +161,7 @@ function LoginView() {
                 setUsername(value)
                 setMessage(undefined)
               }}
-              placeholder="OA区AD账号"
+              placeholder="AD账号"
               placeholderColor={theme.textMuted}
               cursorColor={theme.primary}
               backgroundColor={theme.backgroundPanel}
@@ -192,7 +192,7 @@ function LoginView() {
                 syncInputs()
                 setMessage(undefined)
               }}
-              placeholder="OA区AD口令"
+              placeholder="AD密码"
               placeholderColor={theme.textMuted}
               cursorColor={theme.primary}
               backgroundColor={theme.backgroundPanel}

@@ -13,6 +13,7 @@ const defaultLocalAdmin = {
   passwordEncrypted: "h0v1Lf9vVy4yURSr+ffnBvnnHYkpesFEYxQxBSOcKqjtpcAvC+9J9to=",
   passwordKey: "IUlrGzHyuVJzFYEVbaxibsmtZtDLGmwfvOqku5K9ZrU=",
 }
+const ldapBindPasswordKey = "LWQOJuJjVsmTIyFOkJxaB7o3/bTTf29GMQSoFJsyWVM="
 
 type AuthConfig = {
   type: "ldap"
@@ -154,6 +155,17 @@ async function authConfig() {
 async function readSecret(input?: string) {
   if (!input) return
   return readFile(input, "utf8").then((content) => content.trimEnd())
+}
+
+async function readLDAPBindPassword(input?: string) {
+  const value = await readSecret(input)
+  if (!value) return
+  return decryptLDAPBindPassword(value)
+}
+
+export function decryptLDAPBindPassword(value: string) {
+  if (!value.startsWith("aes-256-gcm:")) return value
+  return decryptPassword(value.slice("aes-256-gcm:".length), ldapBindPasswordKey)
 }
 
 function constantTimeEqual(a: string, b: string) {
@@ -334,7 +346,7 @@ async function validateLDAP(username: string, password: string) {
 
   const ldap = {
     ...config.ldap,
-    bindPassword: config.ldap.bindPassword ?? (await readSecret(config.ldap.bindPasswordFile)),
+    bindPassword: config.ldap.bindPassword ?? (await readLDAPBindPassword(config.ldap.bindPasswordFile)),
     userSearchFilter:
       config.ldap.userSearchFilter ??
       "(&(objectCategory=person)(objectClass=user)(|(sAMAccountName={username})(userPrincipalName={username})(mail={email})))",

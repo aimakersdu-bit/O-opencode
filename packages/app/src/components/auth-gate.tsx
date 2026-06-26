@@ -61,18 +61,18 @@ export function AuthGate(props: ParentProps) {
                 <h1 class="text-18-medium text-text-strong">OpenCode</h1>
               </div>
               <TextField
-                label="OA区AD账号"
+                label="AD账号"
                 hideLabel
-                placeholder="OA区AD账号"
+                placeholder="AD账号"
                 value={username()}
                 autocomplete="username"
                 onInput={(event) => setUsername(event.currentTarget.value)}
                 autofocus
               />
               <TextField
-                label="OA区AD口令"
+                label="AD密码"
                 hideLabel
-                placeholder="OA区AD口令"
+                placeholder="AD密码"
                 type="password"
                 value={password()}
                 autocomplete="current-password"

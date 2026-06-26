@@ -77,7 +77,7 @@ function prepareServerEnv(password: string) {
     OPENCODE_LOCAL_ADMIN_PASSWORD_KEY: "IUlrGzHyuVJzFYEVbaxibsmtZtDLGmwfvOqku5K9ZrU=",
     LDAP_SERVER_URI: "ldap://localhost:1389",
     LDAP_USE_SSL: "false",
-    LDAP_BIND_DN: "cn=admin,dc=example,dc=com",
+    LDAP_BIND_DN: "baixin_coder@qa.bx",
     LDAP_BIND_PASSWORD: "admin123",
     LDAP_USER_SEARCH_BASE: "dc=example,dc=com",
     LDAP_USER_SEARCH_FILTER: "(|(uid={username})(cn={username})(mail={email}))",
