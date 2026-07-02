@@ -241,6 +241,9 @@ const createPlatform = (): Platform => {
         type: "image/png",
       })
     },
+    getLoginPassword: (server: string, username: string) => window.api.getLoginPassword(server, username),
+    setLoginPassword: (server: string, username: string, password: string | null) =>
+      window.api.setLoginPassword(server, username, password),
   }
 }
 

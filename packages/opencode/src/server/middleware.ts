@@ -21,6 +21,13 @@ function isWebUIRequest(method: string, path: string, accept?: string | null) {
   return accept?.includes("text/html") === true
 }
 
+function isUserActivityRequest(method: string, path: string) {
+  if (method === "GET" || method === "HEAD" || method === "OPTIONS") return false
+  if (path === "/log") return false
+  if (path.startsWith("/sync/")) return false
+  return true
+}
+
 export const ErrorMiddleware: ErrorHandler = (err, c) => {
   log.error("failed", {
     error: err,
@@ -51,11 +58,18 @@ export const AuthMiddleware: MiddlewareHandler = async (c, next) => {
   if (c.req.path.startsWith("/auth/")) return next()
   if (c.req.path === "/global/health") return next()
   if (isWebUIRequest(c.req.method, c.req.path, c.req.header("accept"))) return next()
-  const ok = await ServerAuth.validateRequest({
+  const auth = {
     authorization: c.req.header("authorization"),
     authToken: c.req.query("auth_token"),
-  })
-  if (ok) return next()
+    renew: isUserActivityRequest(c.req.method, c.req.path),
+  }
+  const ok = await ServerAuth.validateRequest(auth)
+  if (ok && !auth.renew) return next()
+  if (ok) {
+    ServerAuth.beginActivity(auth)
+    await next().finally(() => ServerAuth.finishActivity(auth))
+    return
+  }
   return c.json({ message: "Unauthorized" }, 401)
 }
 

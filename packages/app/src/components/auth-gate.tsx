@@ -1,4 +1,5 @@
 import { Button } from "@opencode-ai/ui/button"
+import { Checkbox } from "@opencode-ai/ui/checkbox"
 import { Splash } from "@opencode-ai/ui/logo"
 import { TextField } from "@opencode-ai/ui/text-field"
 import { createEffect, createMemo, createSignal, type ParentProps, Show } from "solid-js"
@@ -11,10 +12,12 @@ export function AuthGate(props: ParentProps) {
   const [username, setUsername] = createSignal("")
   const [password, setPassword] = createSignal("")
   const [submitting, setSubmitting] = createSignal(false)
+  const [rememberPassword, setRememberPassword] = createSignal(false)
+  let credentialRequest = 0
   const authKey = createMemo(() => {
     const auth = globalSDK.auth.status()
     if (auth.status !== "authenticated") return
-    return `${auth.user?.type ?? "unknown"}:${auth.user?.username ?? "unknown"}:${auth.expiresAt ?? 0}`
+    return `${auth.user?.type ?? "unknown"}:${auth.user?.username ?? "unknown"}`
   })
   const error = () => {
     const auth = globalSDK.auth.status()
@@ -32,8 +35,39 @@ export function AuthGate(props: ParentProps) {
     event.preventDefault()
     if (!username().trim() || !password() || submitting()) return
     setSubmitting(true)
-    await globalSDK.auth.login(username(), password()).finally(() => setSubmitting(false))
+    await globalSDK.auth
+      .login(username(), password())
+      .then(async (success) => {
+        if (!success || !platform.setLoginPassword) return
+        await platform
+          .setLoginPassword(globalSDK.credentialKey, username().trim(), rememberPassword() ? password() : null)
+          .catch(() => undefined)
+      })
+      .finally(() => setSubmitting(false))
   }
+
+  createEffect(() => {
+    const value = username().trim()
+    if (!platform.getLoginPassword) return
+    const request = ++credentialRequest
+    if (!value) {
+      setPassword("")
+      setRememberPassword(false)
+      return
+    }
+    void platform
+      .getLoginPassword(globalSDK.credentialKey, value)
+      .then((saved) => {
+        if (request !== credentialRequest) return
+        setPassword(saved ?? "")
+        setRememberPassword(Boolean(saved))
+      })
+      .catch(() => {
+        if (request !== credentialRequest) return
+        setPassword("")
+        setRememberPassword(false)
+      })
+  })
 
   return (
     <Show
@@ -74,10 +108,16 @@ export function AuthGate(props: ParentProps) {
                 hideLabel
                 placeholder="AD密码"
                 type="password"
+                revealable
                 value={password()}
                 autocomplete="current-password"
                 onInput={(event) => setPassword(event.currentTarget.value)}
               />
+              <Show when={platform.platform === "desktop" && platform.setLoginPassword}>
+                <Checkbox checked={rememberPassword()} onChange={setRememberPassword}>
+                  记住密码
+                </Checkbox>
+              </Show>
               <Show when={error()}>
                 {(message) => (
                   <p class="text-12-medium text-text-on-critical-base bg-surface-critical-weak px-3 py-2 rounded-sm">

@@ -7,7 +7,7 @@ import z from "zod"
 import { createSdkForServer } from "@/utils/server"
 import { useLanguage } from "./language"
 import { usePlatform } from "./platform"
-import { useServer } from "./server"
+import { ServerConnection, useServer } from "./server"
 
 const abortError = z.object({
   name: z.literal("AbortError"),
@@ -64,6 +64,10 @@ export const { use: useGlobalSDK, provider: GlobalSDKProvider } = createSimpleCo
       | { status: "required"; error?: string }
       | { status: "authenticated"; user?: { username: string; type: string }; expiresAt?: number }
     >({ status: "checking" })
+    const [sessionTtl, setSessionTtl] = createSignal(0)
+    const [activeRequests, setActiveRequests] = createSignal(0)
+    const [busySessions, setBusySessions] = createSignal(0)
+    const workingSessions = new Set<string>()
 
     const authHeader = () => {
       const token = authToken()
@@ -87,14 +91,36 @@ export const { use: useGlobalSDK, provider: GlobalSDKProvider } = createSimpleCo
     }
     const withAuthFetch =
       (base: typeof fetch): typeof fetch =>
-      ((input, init) => {
+      (async (input, init) => {
         const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined))
         const header = authHeader()
         if (header) headers.set("authorization", header)
+        const method = (init?.method ?? (input instanceof Request ? input.method : "GET")).toUpperCase()
+        const pathname = new URL(
+          input instanceof Request ? input.url : input instanceof URL ? input.toString() : input,
+          currentServer.http.url,
+        ).pathname
+        const active =
+          method !== "GET" &&
+          method !== "HEAD" &&
+          method !== "OPTIONS" &&
+          pathname !== "/log" &&
+          !pathname.startsWith("/sync/")
+        if (active) setActiveRequests((count) => count + 1)
         return base(withAuthToken(input), {
           ...init,
           headers,
         })
+          .then((response) => {
+            const state = auth()
+            if (response.ok && active && sessionTtl() > 0 && state.status === "authenticated") {
+              setAuth({ ...state, expiresAt: Date.now() + sessionTtl() })
+            }
+            return response
+          })
+          .finally(() => {
+            if (active) setActiveRequests((count) => Math.max(0, count - 1))
+          })
       }) as typeof fetch
     const authFetch: typeof fetch = ((input, init) => {
       const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined))
@@ -112,6 +138,7 @@ export const { use: useGlobalSDK, provider: GlobalSDKProvider } = createSimpleCo
       const response = await rawFetch()(serverUrl("/auth/me"), { headers })
       const body = authMe.parse(await response.json())
       if (!body.required || body.authenticated) {
+        if (body.expiresAt) setSessionTtl(Math.max(0, body.expiresAt - Date.now()))
         setAuth({
           status: "authenticated",
           user: body.user,
@@ -143,6 +170,7 @@ export const { use: useGlobalSDK, provider: GlobalSDKProvider } = createSimpleCo
         return false
       }
       setAuthToken(body.token)
+      setSessionTtl(Math.max(0, body.expiresAt - Date.now()))
       sessionStorage.setItem(authStorageKey, body.token)
       setAuth({
         status: "authenticated",
@@ -167,6 +195,32 @@ export const { use: useGlobalSDK, provider: GlobalSDKProvider } = createSimpleCo
       sessionStorage.removeItem(authStorageKey)
       setAuth({ status: "required" })
     }
+
+    const renewSession = async () => {
+      const response = await authFetch(serverUrl("/auth/renew"), { method: "POST" }).catch(() => undefined)
+      if (!response?.ok) return false
+      const body = (await response.json()) as { expiresAt: number }
+      const state = auth()
+      if (state.status !== "authenticated") return false
+      setSessionTtl(Math.max(0, body.expiresAt - Date.now()))
+      setAuth({ ...state, expiresAt: body.expiresAt })
+      return true
+    }
+
+    createEffect(() => {
+      if (busySessions() === 0) return
+      void renewSession()
+      const timer = setInterval(() => void renewSession(), 30_000)
+      onCleanup(() => clearInterval(timer))
+    })
+
+    createEffect(() => {
+      const state = auth()
+      if (state.status !== "authenticated" || !state.expiresAt) return
+      if (activeRequests() > 0 || busySessions() > 0) return
+      const timer = setTimeout(() => void logout(), Math.max(0, state.expiresAt - Date.now()))
+      onCleanup(() => clearTimeout(timer))
+    })
 
     createEffect(
       on(
@@ -307,6 +361,13 @@ export const { use: useGlobalSDK, provider: GlobalSDKProvider } = createSimpleCo
 
               const payload = event.payload as Event
 
+              if (payload.type === "session.status") {
+                if (payload.properties.status.type === "idle") workingSessions.delete(payload.properties.sessionID)
+                else workingSessions.add(payload.properties.sessionID)
+                setBusySessions(workingSessions.size)
+                if (workingSessions.size === 0) void renewSession()
+              }
+
               const k = key(directory, payload)
               if (k) {
                 const i = coalesced.get(k)
@@ -381,6 +442,7 @@ export const { use: useGlobalSDK, provider: GlobalSDKProvider } = createSimpleCo
 
     return {
       url: currentServer.http.url,
+      credentialKey: ServerConnection.key(currentServer),
       client: sdk,
       auth: {
         status: auth,

@@ -17,6 +17,21 @@ async function create(filepath: string, content: string, mode: number) {
   return true
 }
 
+async function migrateAuth(filepath: string) {
+  const config = await fs
+    .readFile(filepath, "utf8")
+    .then((content) => JSON.parse(content) as { ldap?: { serverUri?: string }; tokenTtl?: number })
+    .catch(() => undefined)
+  if (!config) return false
+  const ldap = config.ldap?.serverUri === "ldap://10.2.36.98:389"
+  const ttl = config.tokenTtl === 120
+  if (!ldap && !ttl) return false
+  if (ldap && config.ldap) config.ldap.serverUri = "ldap://172.19.130.3:389"
+  if (ttl) config.tokenTtl = 43200
+  await fs.writeFile(filepath, JSON.stringify(config, null, 2) + "\n", { mode: 0o600 })
+  return true
+}
+
 export async function initialize(configDir = Global.Path.config) {
   const secrets = path.join(configDir, "secrets")
   await fs.mkdir(secrets, { recursive: true, mode: 0o700 })
@@ -42,7 +57,7 @@ export async function initialize(configDir = Global.Path.config) {
         {
           type: "ldap",
           ldap: {
-            serverUri: "ldap://10.2.36.98:389",
+            serverUri: "ldap://172.19.130.3:389",
             useSsl: false,
             bindDN: "baixin_coder@qa.bx",
             bindPasswordFile: passwordFile,
@@ -85,6 +100,7 @@ export async function initialize(configDir = Global.Path.config) {
     ),
     secret,
   }
+  const migratedAuth = created.auth ? false : await migrateAuth(path.join(configDir, authFile))
 
   return {
     configDir,
@@ -94,6 +110,7 @@ export async function initialize(configDir = Global.Path.config) {
       secret: passwordFile,
     },
     created,
+    migratedAuth,
     migratedSecret,
   }
 }

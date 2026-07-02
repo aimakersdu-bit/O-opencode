@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process"
-import { BrowserWindow, Notification, app, clipboard, dialog, ipcMain, shell } from "electron"
+import { BrowserWindow, Notification, app, clipboard, dialog, ipcMain, safeStorage, shell } from "electron"
 import type { IpcMainEvent, IpcMainInvokeEvent } from "electron"
 
 import type {
@@ -92,6 +92,25 @@ export function registerIpcHandlers(deps: Deps) {
     const store = getStore(name)
     return Object.keys(store.store).length
   })
+  ipcMain.handle("get-login-password", (_event: IpcMainInvokeEvent, server: string, username: string) => {
+    if (!safeStorage.isEncryptionAvailable()) return null
+    const value = getStore("opencode.credentials.dat").get(JSON.stringify([server, username.trim().toLowerCase()]))
+    if (typeof value !== "string") return null
+    return safeStorage.decryptString(Buffer.from(value, "base64"))
+  })
+  ipcMain.handle(
+    "set-login-password",
+    (_event: IpcMainInvokeEvent, server: string, username: string, password: string | null) => {
+      const store = getStore("opencode.credentials.dat")
+      const key = JSON.stringify([server, username.trim().toLowerCase()])
+      if (!password) {
+        store.delete(key)
+        return
+      }
+      if (!safeStorage.isEncryptionAvailable()) throw new Error("Secure credential storage is unavailable")
+      store.set(key, safeStorage.encryptString(password).toString("base64"))
+    },
+  )
 
   ipcMain.handle(
     "open-directory-picker",

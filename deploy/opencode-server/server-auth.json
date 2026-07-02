@@ -1,7 +1,7 @@
 {
   "type": "ldap",
   "ldap": {
-    "serverUri": "ldap://10.2.36.98:389",
+    "serverUri": "ldap://172.19.130.3:389",
     "useSsl": false,
     "bindDN": "baixin_coder@qa.bx",
     "bindPasswordFile": "/run/secrets/ldap-bind-password",

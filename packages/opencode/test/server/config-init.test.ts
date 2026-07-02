@@ -25,7 +25,7 @@ describe("server config initialization", () => {
     const analytics = await Bun.file(result.files.analytics).json()
 
     expect(result.created).toEqual({ auth: true, analytics: true, secret: true })
-    expect(auth.ldap.serverUri).toBe("ldap://10.2.36.98:389")
+    expect(auth.ldap.serverUri).toBe("ldap://172.19.130.3:389")
     expect(auth.ldap.bindDN).toBe("baixin_coder@qa.bx")
     expect(auth.ldap.bindPasswordFile).toBe(result.files.secret)
     expect(auth.ldap.userSearchBase).toBe("OU=中信百信银行,DC=qa,DC=bx")
@@ -78,5 +78,25 @@ describe("server config initialization", () => {
 
     expect(result.migratedSecret).toBe(true)
     expect(await Bun.file(result.files.secret).text()).toStartWith("aes-256-gcm:")
+  })
+
+  test("migrates legacy generated authentication defaults", async () => {
+    const dir = await temp()
+    await fs.mkdir(dir, { recursive: true })
+    await Bun.write(
+      path.join(dir, "server-auth.json"),
+      JSON.stringify({
+        type: "ldap",
+        ldap: { serverUri: "ldap://10.2.36.98:389" },
+        tokenTtl: 120,
+      }),
+    )
+
+    const result = await ServerConfigInit.initialize(dir)
+    const auth = await Bun.file(result.files.auth).json()
+
+    expect(result.migratedAuth).toBe(true)
+    expect(auth.ldap.serverUri).toBe("ldap://172.19.130.3:389")
+    expect(auth.tokenTtl).toBe(43200)
   })
 })

@@ -71,6 +71,8 @@ const tokens = new Map<
     username: string
     type: "ldap" | "local-admin"
     expiresAt: number
+    ttlSeconds: number
+    active: number
   }
 >()
 
@@ -448,7 +450,7 @@ async function validateLDAP(username: string, password: string) {
 function createToken(username: string, type: "ldap" | "local-admin", ttlSeconds: number): LoginResult {
   const token = randomBytes(32).toString("base64url")
   const expiresAt = Date.now() + ttlSeconds * 1000
-  tokens.set(token, { username, type, expiresAt })
+  tokens.set(token, { username, type, expiresAt, ttlSeconds, active: 0 })
   latestUser = { username, type }
   log.info("login succeeded", {
     username,
@@ -478,15 +480,17 @@ export async function login(username: string, password: string) {
   if (ldapUsername) return createToken(ldapUsername, "ldap", ttl)
 }
 
-export function validateBearer(header?: string | null) {
+export function validateBearer(header?: string | null, renew = false) {
   if (!header?.startsWith("Bearer ")) return
   const token = header.slice("Bearer ".length)
   const entry = tokens.get(token)
   if (!entry) return
-  if (entry.expiresAt <= Date.now()) {
+  const now = Date.now()
+  if (entry.expiresAt <= now && entry.active === 0) {
     tokens.delete(token)
     return
   }
+  if (renew) entry.expiresAt = now + entry.ttlSeconds * 1000
   latestUser = {
     username: entry.username,
     type: entry.type,
@@ -496,6 +500,29 @@ export function validateBearer(header?: string | null) {
     type: entry.type,
     expiresAt: entry.expiresAt,
   }
+}
+
+function tokenEntry(input: { authorization?: string | null; authToken?: string | null }) {
+  const token = input.authorization?.startsWith("Bearer ")
+    ? input.authorization.slice("Bearer ".length)
+    : input.authToken
+  if (!token) return
+  return tokens.get(token)
+}
+
+export function beginActivity(input: { authorization?: string | null; authToken?: string | null }) {
+  const entry = tokenEntry(input)
+  if (!entry) return false
+  entry.active++
+  entry.expiresAt = Date.now() + entry.ttlSeconds * 1000
+  return true
+}
+
+export function finishActivity(input: { authorization?: string | null; authToken?: string | null }) {
+  const entry = tokenEntry(input)
+  if (!entry) return
+  entry.active = Math.max(0, entry.active - 1)
+  entry.expiresAt = Date.now() + entry.ttlSeconds * 1000
 }
 
 export function latestAuthenticatedUser() {
@@ -514,11 +541,15 @@ export function logout(header?: string | null) {
   return tokens.delete(header.slice("Bearer ".length))
 }
 
-export async function validateRequest(input: { authorization?: string | null; authToken?: string | null }) {
-  const bearer = validateBearer(input.authorization)
+export async function validateRequest(input: {
+  authorization?: string | null
+  authToken?: string | null
+  renew?: boolean
+}) {
+  const bearer = validateBearer(input.authorization, input.renew)
   if (bearer) return true
   if (input.authToken) {
-    const authTokenBearer = validateBearer(`Bearer ${input.authToken}`)
+    const authTokenBearer = validateBearer(`Bearer ${input.authToken}`, input.renew)
     if (authTokenBearer) return true
   }
   if (!(await enabled())) {

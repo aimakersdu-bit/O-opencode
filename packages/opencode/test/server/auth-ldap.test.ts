@@ -27,3 +27,32 @@ describe("LDAP login identifiers", () => {
     expect(ServerAuth.ldapIdentifierCandidates(config, "alice")).toEqual(["alice"])
   })
 })
+
+describe("authentication sessions", () => {
+  test("does not extend a session for a passive authentication check", async () => {
+    const login = await ServerAuth.login("opencode", "Opencode@2026")
+    expect(login).toBeDefined()
+    if (!login) return
+
+    await Bun.sleep(5)
+    const checked = ServerAuth.validateBearer(`Bearer ${login.token}`)
+
+    expect(checked?.expiresAt).toBe(login.expiresAt)
+    ServerAuth.logout(`Bearer ${login.token}`)
+  })
+
+  test("extends a session for an explicit user activity", async () => {
+    const login = await ServerAuth.login("opencode", "Opencode@2026")
+    expect(login).toBeDefined()
+    if (!login) return
+
+    await Bun.sleep(5)
+    expect(
+      await ServerAuth.validateRequest({ authorization: `Bearer ${login.token}`, renew: true }),
+    ).toBe(true)
+    const renewed = ServerAuth.validateBearer(`Bearer ${login.token}`)
+
+    expect(renewed?.expiresAt).toBeGreaterThan(login.expiresAt)
+    ServerAuth.logout(`Bearer ${login.token}`)
+  })
+})

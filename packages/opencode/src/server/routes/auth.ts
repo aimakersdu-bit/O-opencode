@@ -28,6 +28,11 @@ export const AuthRoutes = lazy(() =>
       if (!result) return c.json({ message: "Unauthorized" }, 401)
       return c.json(result)
     })
+    .post("/renew", (c) => {
+      const auth = ServerAuth.validateBearer(c.req.header("authorization"), true)
+      if (!auth) return c.json({ message: "Unauthorized" }, 401)
+      return c.json({ expiresAt: auth.expiresAt })
+    })
     .post("/logout", async (c) => {
       ServerAuth.logout(c.req.header("authorization"))
       return c.json({ ok: true })
