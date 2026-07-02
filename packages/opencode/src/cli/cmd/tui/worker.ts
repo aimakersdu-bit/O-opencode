@@ -14,6 +14,7 @@ import { AppRuntime } from "@/effect/app-runtime"
 import { ensureProcessMetadata } from "@opencode-ai/core/util/opencode-process"
 
 ensureProcessMetadata("worker")
+process.env.OPENCODE_CLIENT ??= "tui"
 
 await Log.init({
   print: process.argv.includes("--print-logs"),

@@ -29,6 +29,9 @@ const api: ElectronAPI = {
   storeClear: (name) => ipcRenderer.invoke("store-clear", name),
   storeKeys: (name) => ipcRenderer.invoke("store-keys", name),
   storeLength: (name) => ipcRenderer.invoke("store-length", name),
+  getLoginPassword: (server, username) => ipcRenderer.invoke("get-login-password", server, username),
+  setLoginPassword: (server, username, password) =>
+    ipcRenderer.invoke("set-login-password", server, username, password),
 
   getWindowCount: () => ipcRenderer.invoke("get-window-count"),
   onSqliteMigrationProgress: (cb) => {

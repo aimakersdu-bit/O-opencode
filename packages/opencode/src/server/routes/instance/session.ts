@@ -27,6 +27,8 @@ import { zodObject } from "@/util/effect-zod"
 import { Bus } from "@/bus"
 import { NamedError } from "@opencode-ai/core/util/error"
 import { jsonRequest, runRequest } from "./trace"
+import { CodeUsage } from "@/analytics/code-usage"
+import { ServerAuth } from "@/server/auth"
 
 const log = Log.create({ service: "server" })
 
@@ -38,6 +40,18 @@ const QueryBoolean = z.union([
 function queryBoolean(value: z.infer<typeof QueryBoolean> | undefined) {
   if (value === undefined) return
   return value === true || value === "true"
+}
+
+function bindCurrentUser(c: { req: { header: (name: string) => string | undefined; query: (name: string) => string | undefined } }, sessionID: SessionID) {
+  const user = ServerAuth.userFromRequest({
+    authorization: c.req.header("authorization"),
+    authToken: c.req.query("auth_token"),
+  })
+  if (!user) return
+  CodeUsage.bindSessionUser(sessionID, {
+    username: user.username,
+    type: user.type,
+  })
 }
 
 export const SessionRoutes = lazy(() =>
@@ -232,7 +246,9 @@ export const SessionRoutes = lazy(() =>
         jsonRequest("SessionRoutes.create", c, function* () {
           const body = c.req.valid("json") ?? {}
           const svc = yield* SessionShare.Service
-          return yield* svc.create(body)
+          const created = yield* svc.create(body)
+          yield* Effect.sync(() => bindCurrentUser(c, created.id))
+          return created
         }),
     )
     .delete(
@@ -363,6 +379,7 @@ export const SessionRoutes = lazy(() =>
       async (c) =>
         jsonRequest("SessionRoutes.init", c, function* () {
           const sessionID = c.req.valid("param").sessionID
+          yield* Effect.sync(() => bindCurrentUser(c, sessionID))
           const body = c.req.valid("json")
           const svc = yield* SessionPrompt.Service
           yield* svc.command({
@@ -574,6 +591,7 @@ export const SessionRoutes = lazy(() =>
       async (c) =>
         jsonRequest("SessionRoutes.summarize", c, function* () {
           const sessionID = c.req.valid("param").sessionID
+          yield* Effect.sync(() => bindCurrentUser(c, sessionID))
           const body = c.req.valid("json")
           const session = yield* Session.Service
           const revert = yield* SessionRevert.Service
@@ -884,6 +902,7 @@ export const SessionRoutes = lazy(() =>
         c.header("Content-Type", "application/json")
         return stream(c, async (stream) => {
           const sessionID = c.req.valid("param").sessionID
+          bindCurrentUser(c, sessionID)
           const body = c.req.valid("json")
           const msg = await runRequest(
             "SessionRoutes.prompt",
@@ -919,6 +938,7 @@ export const SessionRoutes = lazy(() =>
       validator("json", zodObject(SessionPrompt.PromptInput).omit({ sessionID: true })),
       async (c) => {
         const sessionID = c.req.valid("param").sessionID
+        bindCurrentUser(c, sessionID)
         const body = c.req.valid("json")
         void runRequest(
           "SessionRoutes.prompt_async",
@@ -970,6 +990,7 @@ export const SessionRoutes = lazy(() =>
       async (c) =>
         jsonRequest("SessionRoutes.command", c, function* () {
           const sessionID = c.req.valid("param").sessionID
+          yield* Effect.sync(() => bindCurrentUser(c, sessionID))
           const body = c.req.valid("json") as Omit<SessionPrompt.CommandInput, "sessionID">
           const svc = yield* SessionPrompt.Service
           return yield* svc.command({ ...body, sessionID })
@@ -1003,6 +1024,7 @@ export const SessionRoutes = lazy(() =>
       async (c) =>
         jsonRequest("SessionRoutes.shell", c, function* () {
           const sessionID = c.req.valid("param").sessionID
+          yield* Effect.sync(() => bindCurrentUser(c, sessionID))
           const body = c.req.valid("json") as Omit<SessionPrompt.ShellInput, "sessionID">
           const svc = yield* SessionPrompt.Service
           return yield* svc.shell({ ...body, sessionID })

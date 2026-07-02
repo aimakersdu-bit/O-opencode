@@ -10,6 +10,7 @@ import { useLanguage } from "@/context/language"
 import { useLayout } from "@/context/layout"
 import { useLocal } from "@/context/local"
 import { usePermission } from "@/context/permission"
+import { usePlatform } from "@/context/platform"
 import { type ContextItem, type ImageAttachmentPart, type Prompt, usePrompt } from "@/context/prompt"
 import { useSDK } from "@/context/sdk"
 import { useSync } from "@/context/sync"
@@ -208,6 +209,7 @@ export function createPromptSubmit(input: PromptSubmitInput) {
   const globalSync = useGlobalSync()
   const local = useLocal()
   const permission = usePermission()
+  const platform = usePlatform()
   const prompt = usePrompt()
   const layout = useLayout()
   const language = useLanguage()
@@ -361,6 +363,7 @@ export function createPromptSubmit(input: PromptSubmitInput) {
     }
 
     let session = input.info()
+    let pendingNavigation: string | undefined
     if (!session && isNewSession) {
       const created = await client.session
         .create()
@@ -378,7 +381,9 @@ export function createPromptSubmit(input: PromptSubmitInput) {
         if (shouldAutoAccept) permission.enableAutoAccept(session.id, sessionDirectory)
         local.session.promote(sessionDirectory, session.id)
         layout.handoff.setTabs(base64Encode(sessionDirectory), session.id)
-        navigate(`/${base64Encode(sessionDirectory)}/session/${session.id}`)
+        const target = `/${base64Encode(sessionDirectory)}/session/${session.id}`
+        if (platform.platform === "web" && mode === "normal") pendingNavigation = target
+        if (!pendingNavigation) navigate(target)
       }
     }
     if (!session) {
@@ -554,7 +559,7 @@ export function createPromptSubmit(input: PromptSubmitInput) {
       return true
     }
 
-    void sendFollowupDraft({
+    const sending = sendFollowupDraft({
       client,
       sync,
       globalSync,
@@ -562,7 +567,8 @@ export function createPromptSubmit(input: PromptSubmitInput) {
       messageID,
       optimisticBusy: sessionDirectory === projectDirectory,
       before: waitForWorktree,
-    }).catch((err) => {
+    })
+    const failed = (err: unknown) => {
       pending.delete(session.id)
       if (sessionDirectory === projectDirectory) {
         sync.set("session_status", session.id, { type: "idle" })
@@ -574,7 +580,12 @@ export function createPromptSubmit(input: PromptSubmitInput) {
       removeOptimisticMessage()
       restoreCommentItems(commentItems)
       restoreInput()
-    })
+    }
+    if (pendingNavigation) {
+      await sending.then(() => navigate(pendingNavigation)).catch(failed)
+      return
+    }
+    void sending.catch(failed)
   }
 
   return {

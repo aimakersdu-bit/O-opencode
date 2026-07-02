@@ -3,12 +3,13 @@ import * as path from "path"
 import { Effect } from "effect"
 import * as Tool from "./tool"
 import { LSP } from "@/lsp/lsp"
-import { createTwoFilesPatch } from "diff"
+import { createTwoFilesPatch, diffLines } from "diff"
 import DESCRIPTION from "./write.txt"
 import { Bus } from "../bus"
 import { File } from "../file"
 import { FileWatcher } from "../file/watcher"
 import { Format } from "../format"
+import { Snapshot } from "@/snapshot"
 import { AppFileSystem } from "@opencode-ai/core/filesystem"
 import { Instance } from "../project/instance"
 import { trimDiff } from "./edit"
@@ -70,6 +71,22 @@ export const WriteTool = Tool.define(
             event: exists ? "change" : "add",
           })
 
+          const filediff = (() => {
+            let additions = 0
+            let deletions = 0
+            for (const change of diffLines(contentOld, contentNew)) {
+              if (change.added) additions += change.count || 0
+              if (change.removed) deletions += change.count || 0
+            }
+            return {
+              file: path.relative(Instance.worktree, filepath),
+              patch: trimDiff(createTwoFilesPatch(filepath, filepath, contentOld, contentNew)),
+              additions,
+              deletions,
+              status: exists ? "modified" : "added",
+            } satisfies Snapshot.FileDiff
+          })()
+
           let output = "Wrote file successfully."
           yield* lsp.touchFile(filepath, "document")
           const diagnostics = yield* lsp.diagnostics()
@@ -94,6 +111,7 @@ export const WriteTool = Tool.define(
               diagnostics,
               filepath,
               exists: exists,
+              filediff,
             },
             output,
           }

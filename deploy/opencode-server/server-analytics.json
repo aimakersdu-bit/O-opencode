@@ -1,0 +1,7 @@
+{
+  "codeUsage": {
+    "enabled": true,
+    "endpoint": "http://codegen-up.qa.bx:8091/api/opencode/code-usage/events",
+    "timeoutMs": 3000
+  }
+}

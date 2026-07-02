@@ -26,13 +26,59 @@ const channel = (() => {
   return "dev"
 })()
 
+const ptyPackages = [
+  "node-pty-darwin-arm64",
+  "node-pty-darwin-x64",
+  "node-pty-linux-arm64",
+  "node-pty-linux-x64",
+  "node-pty-win32-arm64",
+  "node-pty-win32-x64",
+]
+
+const msgpackrPackages = [
+  "msgpackr-extract-darwin-arm64",
+  "msgpackr-extract-darwin-x64",
+  "msgpackr-extract-linux-arm",
+  "msgpackr-extract-linux-arm64",
+  "msgpackr-extract-linux-x64",
+  "msgpackr-extract-win32-arm64",
+  "msgpackr-extract-win32-x64",
+]
+
+const targetPtyPackage = (() => {
+  const target = process.env.OPENCODE_DESKTOP_TARGET
+  if (!target) return
+  const name = `node-pty-${target}`
+  if (ptyPackages.includes(name)) return name
+  throw new Error(`Unsupported OPENCODE_DESKTOP_TARGET: ${target}`)
+})()
+
+const targetMsgpackrPackage = (() => {
+  const target = process.env.OPENCODE_DESKTOP_TARGET
+  if (!target) return
+  const name = `msgpackr-extract-${target}`
+  if (msgpackrPackages.includes(name)) return name
+  throw new Error(`Unsupported OPENCODE_DESKTOP_TARGET: ${target}`)
+})()
+
 const getBase = (): Configuration => ({
   artifactName: "opencode-electron-${os}-${arch}.${ext}",
   directories: {
     output: "dist",
     buildResources: "resources",
   },
-  files: ["out/**/*", "resources/**/*"],
+  files: [
+    "out/**/*",
+    "resources/**/*",
+    ...(targetPtyPackage
+      ? ptyPackages.filter((name) => name !== targetPtyPackage).map((name) => `!node_modules/@lydell/${name}/**/*`)
+      : []),
+    ...(targetMsgpackrPackage
+      ? msgpackrPackages
+          .filter((name) => name !== targetMsgpackrPackage)
+          .map((name) => `!node_modules/@msgpackr-extract/${name}/**/*`)
+      : []),
+  ],
   extraResources: [
     {
       from: "native/",

@@ -1061,6 +1061,12 @@ export default function Layout(props: ParentProps) {
         onSelect: () => openSettings(),
       },
       {
+        id: "auth.logout",
+        title: "Logout",
+        category: language.t("command.category.settings"),
+        onSelect: () => globalSDK.auth.logout(),
+      },
+      {
         id: "session.previous",
         title: language.t("command.session.previous"),
         category: language.t("command.category.session"),

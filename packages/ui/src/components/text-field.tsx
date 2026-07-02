@@ -29,6 +29,7 @@ export interface TextFieldProps
   copyable?: boolean
   copyKind?: "clipboard" | "link"
   multiline?: boolean
+  revealable?: boolean
 }
 
 export function TextField(props: TextFieldProps) {
@@ -52,8 +53,10 @@ export function TextField(props: TextFieldProps) {
     "copyable",
     "copyKind",
     "multiline",
+    "revealable",
   ])
   const [copied, setCopied] = createSignal(false)
+  const [revealed, setRevealed] = createSignal(false)
 
   const label = () => {
     if (copied()) return i18n.t("ui.textField.copied")
@@ -101,7 +104,13 @@ export function TextField(props: TextFieldProps) {
       <div data-slot="input-wrapper">
         <Show
           when={local.multiline}
-          fallback={<Kobalte.Input {...others} data-slot="input-input" class={local.class} />}
+          fallback={
+            <Kobalte.Input
+              {...{ ...others, type: local.revealable && revealed() ? "text" : others.type }}
+              data-slot="input-input"
+              class={local.class}
+            />
+          }
         >
           <Kobalte.TextArea {...others} autoResize data-slot="input-input" class={local.class} />
         </Show>
@@ -115,6 +124,19 @@ export function TextField(props: TextFieldProps) {
               tabIndex={-1}
               data-slot="input-copy-button"
               aria-label={label()}
+            />
+          </Tooltip>
+        </Show>
+        <Show when={local.revealable}>
+          <Tooltip value={revealed() ? "隐藏密码" : "显示密码"} placement="top" gutter={4} skipDelayDuration={0}>
+            <IconButton
+              type="button"
+              icon={revealed() ? "eye" : "eye-off"}
+              variant="ghost"
+              onClick={() => setRevealed((value) => !value)}
+              data-slot="input-reveal-button"
+              aria-label={revealed() ? "隐藏密码" : "显示密码"}
+              aria-pressed={revealed()}
             />
           </Tooltip>
         </Show>

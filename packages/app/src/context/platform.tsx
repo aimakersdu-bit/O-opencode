@@ -8,7 +8,6 @@ type OpenDirectoryPickerOptions = { title?: string; multiple?: boolean }
 type OpenFilePickerOptions = { title?: string; multiple?: boolean; accept?: string[]; extensions?: string[] }
 type SaveFilePickerOptions = { title?: string; defaultPath?: string }
 type UpdateInfo = { updateAvailable: boolean; version?: string }
-
 export type Platform = {
   /** Platform discriminator */
   platform: "web" | "desktop"
@@ -57,6 +56,10 @@ export type Platform = {
 
   /** Fetch override */
   fetch?: typeof fetch
+
+  /** Secure login credential storage (desktop only) */
+  getLoginPassword?(server: string, username: string): Promise<string | null>
+  setLoginPassword?(server: string, username: string, password: string | null): Promise<void>
 
   /** Get the configured default server URL (platform-specific) */
   getDefaultServer?(): Promise<ServerConnection.Key | null>

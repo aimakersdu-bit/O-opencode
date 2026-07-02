@@ -20,5 +20,10 @@ export async function validateSession(input: {
     directory: input.directory,
     fetch: input.fetch,
     headers: input.headers,
-  }).session.get({ sessionID: result.data }, { throwOnError: true })
+  })
+    .session.get({ sessionID: result.data }, { throwOnError: true })
+    .catch((error) => {
+      if (typeof error === "object" && error && "status" in error && error.status === 401) return
+      throw error
+    })
 }

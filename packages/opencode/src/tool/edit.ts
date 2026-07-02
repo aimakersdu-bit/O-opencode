@@ -174,7 +174,7 @@ export const EditTool = Tool.define(
             if (change.removed) deletions += change.count || 0
           }
           const filediff: Snapshot.FileDiff = {
-            file: filePath,
+            file: path.relative(Instance.worktree, filePath),
             patch: diff,
             additions,
             deletions,

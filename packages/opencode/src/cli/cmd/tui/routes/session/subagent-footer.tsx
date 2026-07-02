@@ -25,7 +25,7 @@ export function SubagentFooter() {
 
     const siblings = sync.data.session
       .filter((x) => x.parentID === s.parentID)
-      .toSorted((a, b) => a.time.created - b.time.created)
+      .sort((a, b) => a.time.created - b.time.created)
     const index = siblings.findIndex((x) => x.id === s.id)
 
     return { label, index: index + 1, total: siblings.length }

@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.opencode.analytics.codeusage.dao.CodeUsageMapper">
+  <insert id="insertEvent">
+    INSERT INTO opencode_code_usage_event (
+      event_id, event_type, username, auth_type, source, client, session_id, message_id, part_id, patch_hash,
+      project_id, directory, provider, model, files_count, additions, deletions, generated_lines, created_at
+    ) VALUES (
+      #{eventId}, #{eventType}, #{username}, #{authType}, #{source}, #{client}, #{sessionId}, #{messageId},
+      #{partId}, #{patchHash}, #{projectId}, #{directory}, #{provider}, #{model}, #{filesCount}, #{additions},
+      #{deletions}, #{generatedLines}, #{createdAt}
+    )
+  </insert>
+
+  <insert id="insertFile">
+    INSERT INTO opencode_code_usage_file (
+      event_id, username, session_id, message_id, file_path, file_ext, status,
+      additions, deletions, generated_lines, created_at
+    ) VALUES (
+      #{eventId}, #{username}, #{sessionId}, #{messageId}, #{filePath}, #{fileExt}, #{status},
+      #{additions}, #{deletions}, #{generatedLines}, #{createdAt}
+    )
+  </insert>
+
+  <resultMap id="summaryResult" type="com.opencode.analytics.codeusage.dto.UserUsageSummary">
+    <constructor>
+      <arg column="username" javaType="java.lang.String"/>
+      <arg column="event_type" javaType="java.lang.String"/>
+      <arg column="events" javaType="long"/>
+      <arg column="files" javaType="long"/>
+      <arg column="additions" javaType="long"/>
+      <arg column="deletions" javaType="long"/>
+      <arg column="generated_lines" javaType="long"/>
+    </constructor>
+  </resultMap>
+
+  <select id="selectSummary" resultMap="summaryResult">
+    SELECT
+      username,
+      event_type,
+      COUNT(*) AS events,
+      COALESCE(SUM(files_count), 0) AS files,
+      COALESCE(SUM(additions), 0) AS additions,
+      COALESCE(SUM(deletions), 0) AS deletions,
+      COALESCE(SUM(generated_lines), 0) AS generated_lines
+    FROM opencode_code_usage_event
+    WHERE created_at &gt;= #{from} AND created_at &lt; #{to}
+    GROUP BY username, event_type
+    ORDER BY generated_lines DESC
+  </select>
+</mapper>

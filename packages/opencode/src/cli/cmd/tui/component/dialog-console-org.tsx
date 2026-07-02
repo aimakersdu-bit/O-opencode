@@ -54,8 +54,8 @@ export function DialogConsoleOrg() {
       ]
     }
 
-    return listed
-      .toSorted((a, b) => {
+    return [...listed]
+      .sort((a, b) => {
         const activeAccountA = a.active ? 0 : 1
         const activeAccountB = b.active ? 0 : 1
         if (activeAccountA !== activeAccountB) return activeAccountA - activeAccountB

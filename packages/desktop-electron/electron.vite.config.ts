@@ -10,7 +10,10 @@ const channel = (() => {
 
 const OPENCODE_SERVER_DIST = "../opencode/dist/node"
 
-const nodePtyPkg = `@lydell/node-pty-${process.platform}-${process.arch}`
+const target = process.env.OPENCODE_DESKTOP_TARGET?.split("-")
+const targetPlatform = target?.[0] ?? process.env.OPENCODE_DESKTOP_TARGET_PLATFORM ?? process.platform
+const targetArch = target?.[1] ?? process.env.OPENCODE_DESKTOP_TARGET_ARCH ?? process.arch
+const nodePtyPkg = `@lydell/node-pty-${targetPlatform}-${targetArch}`
 
 export default defineConfig({
   main: {

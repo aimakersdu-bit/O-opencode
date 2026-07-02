@@ -34,6 +34,8 @@ import {
   OpenApi,
 } from "effect/unstable/httpapi"
 import { Authorization } from "./auth"
+import { CodeUsage } from "@/analytics/code-usage"
+import { ServerAuth } from "@/server/auth"
 
 const log = Log.create({ service: "server" })
 const root = "/session"
@@ -438,6 +440,25 @@ export const sessionHandlers = Layer.unwrap(
     const todoSvc = yield* Todo.Service
     const summary = yield* SessionSummary.Service
 
+    const currentUser = Effect.fn("SessionHttpApi.currentUser")(function* () {
+      const request = yield* HttpServerRequest.HttpServerRequest
+      const url = new URL(request.url, "http://localhost")
+      const user = ServerAuth.userFromRequest({
+        authorization: request.headers.authorization,
+        authToken: url.searchParams.get("auth_token"),
+      })
+      if (!user) return
+      return {
+        username: user.username,
+        type: user.type,
+      }
+    })
+
+    const bindCurrentUser = Effect.fn("SessionHttpApi.bindCurrentUser")(function* (sessionID: SessionID) {
+      const user = yield* currentUser()
+      yield* Effect.sync(() => CodeUsage.bindSessionUser(sessionID, user))
+    })
+
     const list = Effect.fn("SessionHttpApi.list")(function* (ctx: { query: typeof ListQuery.Type }) {
       const instance = yield* InstanceState.context
       return Instance.restore(instance, () =>
@@ -523,13 +544,15 @@ export const sessionHandlers = Layer.unwrap(
 
     const create = Effect.fn("SessionHttpApi.create")(function* (ctx: { payload?: Session.CreateInput }) {
       const instance = yield* InstanceState.context
-      return yield* Effect.promise(() =>
+      const created = yield* Effect.promise(() =>
         Instance.restore(instance, () =>
           AppRuntime.runPromise(
             SessionShare.Service.use((svc) => svc.create(ctx.payload)).pipe(Effect.provide(SessionShare.defaultLayer)),
           ),
         ),
       )
+      yield* bindCurrentUser(created.id)
+      return created
     })
 
     const createRaw = Effect.fn("SessionHttpApi.createRaw")(function* (ctx: {
@@ -625,6 +648,7 @@ export const sessionHandlers = Layer.unwrap(
       params: { sessionID: SessionID }
       payload: typeof InitPayload.Type
     }) {
+      yield* bindCurrentUser(ctx.params.sessionID)
       const instance = yield* InstanceState.context
       yield* Effect.promise(() =>
         Instance.restore(instance, () =>
@@ -680,6 +704,7 @@ export const sessionHandlers = Layer.unwrap(
       params: { sessionID: SessionID }
       payload: typeof SummarizePayload.Type
     }) {
+      yield* bindCurrentUser(ctx.params.sessionID)
       const instance = yield* InstanceState.context
       yield* Effect.promise(() =>
         Instance.restore(instance, () =>
@@ -724,6 +749,7 @@ export const sessionHandlers = Layer.unwrap(
       params: { sessionID: SessionID }
       payload: typeof PromptPayload.Type
     }) {
+      yield* bindCurrentUser(ctx.params.sessionID)
       const instance = yield* InstanceState.context
       return HttpServerResponse.stream(
         Stream.fromEffect(
@@ -751,6 +777,7 @@ export const sessionHandlers = Layer.unwrap(
       params: { sessionID: SessionID }
       payload: typeof PromptPayload.Type
     }) {
+      yield* bindCurrentUser(ctx.params.sessionID)
       const instance = yield* InstanceState.context
       yield* Effect.sync(() => {
         Instance.restore(instance, () => {
@@ -776,6 +803,7 @@ export const sessionHandlers = Layer.unwrap(
       params: { sessionID: SessionID }
       payload: typeof CommandPayload.Type
     }) {
+      yield* bindCurrentUser(ctx.params.sessionID)
       const instance = yield* InstanceState.context
       return yield* Effect.promise(() =>
         Instance.restore(instance, () =>
@@ -792,6 +820,7 @@ export const sessionHandlers = Layer.unwrap(
       params: { sessionID: SessionID }
       payload: typeof ShellPayload.Type
     }) {
+      yield* bindCurrentUser(ctx.params.sessionID)
       const instance = yield* InstanceState.context
       return yield* Effect.promise(() =>
         Instance.restore(instance, () =>

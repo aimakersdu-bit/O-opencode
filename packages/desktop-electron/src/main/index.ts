@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto"
 import { EventEmitter } from "node:events"
-import { existsSync } from "node:fs"
+import { existsSync, mkdirSync } from "node:fs"
 import { createServer } from "node:net"
 import { homedir } from "node:os"
 import { join } from "node:path"
@@ -32,6 +32,7 @@ const appId = app.isPackaged ? APP_IDS[CHANNEL] : "ai.opencode.desktop.dev"
 app.setName(app.isPackaged ? APP_NAMES[CHANNEL] : "OpenCode Dev")
 app.setAppUserModelId(appId)
 app.setPath("userData", join(app.getPath("appData"), appId))
+setupDesktopDataEnv()
 const { autoUpdater } = pkg
 
 import type { InitStep, ServerReadyData, SqliteMigrationProgress, WslConfig } from "../preload/types"
@@ -116,6 +117,10 @@ function setupApp() {
     setDockIcon()
     setupAutoUpdater()
     await initialize()
+  }).catch((error) => {
+    logger.error("startup failed", { error: error instanceof Error ? error.stack : String(error) })
+    dialog.showErrorBox("OpenCode startup failed", error instanceof Error ? error.message : String(error))
+    app.quit()
   })
 }
 
@@ -146,6 +151,7 @@ async function initialize() {
   const hostname = "127.0.0.1"
   const url = `http://${hostname}:${port}`
   const password = randomUUID()
+  prepareServerAuthEnv(password)
 
   const loadingTask = (async () => {
     logger.log("sidecar connection started", { url })
@@ -177,19 +183,16 @@ async function initialize() {
     logger.log("spawning sidecar", { url })
     const { listener, health } = await spawnLocalServer(hostname, port, password)
     server = listener
+    await Promise.race([
+      health.wait,
+      delay(120_000).then(() => {
+        throw new Error("Sidecar health check timed out")
+      }),
+    ])
     serverReady.resolve({
       url,
       username: "opencode",
       password,
-    })
-
-    await Promise.race([
-      health.wait,
-      delay(30_000).then(() => {
-        throw new Error("Sidecar health check timed out")
-      }),
-    ]).catch((error) => {
-      logger.error("sidecar health check failed", error)
     })
 
     logger.log("loading task finished")
@@ -207,7 +210,10 @@ async function initialize() {
   setInitStep({ phase: "done" })
 
   if (overlay) {
-    await loadingComplete.promise
+    await Promise.race([
+      loadingComplete.promise.then(() => logger.log("loading window complete")),
+      delay(3_000).then(() => logger.log("loading window complete timed out, continuing")),
+    ])
   }
 
   mainWindow = createMainWindow()
@@ -292,6 +298,20 @@ function ensureLoopbackNoProxy() {
   upsert("no_proxy")
 }
 
+function setupDesktopDataEnv() {
+  const dataHome = join(app.getPath("userData"), "data")
+  const stateHome = join(app.getPath("userData"), "state")
+  mkdirSync(dataHome, { recursive: true })
+  mkdirSync(stateHome, { recursive: true })
+  process.env.XDG_DATA_HOME = dataHome
+  process.env.XDG_STATE_HOME = stateHome
+}
+
+function prepareServerAuthEnv(password: string) {
+  process.env.OPENCODE_SERVER_USERNAME = "opencode"
+  process.env.OPENCODE_SERVER_PASSWORD = password
+}
+
 async function getSidecarPort() {
   const fromEnv = process.env.OPENCODE_PORT
   if (fromEnv) {
@@ -318,7 +338,9 @@ async function getSidecarPort() {
 function sqliteFileExists() {
   const xdg = process.env.XDG_DATA_HOME
   const base = xdg && xdg.length > 0 ? xdg : join(homedir(), ".local", "share")
-  return existsSync(join(base, "opencode", "opencode.db"))
+  const safe = CHANNEL.replace(/[^a-zA-Z0-9._-]/g, "-")
+  const names = ["latest", "beta", "prod"].includes(CHANNEL) ? ["opencode.db"] : [`opencode-${safe}.db`, "opencode.db"]
+  return names.some((name) => existsSync(join(base, "opencode", name)))
 }
 
 function setupAutoUpdater() {

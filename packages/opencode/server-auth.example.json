@@ -1,0 +1,24 @@
+{
+  "type": "ldap",
+  "ldap": {
+    "serverUri": "ldap://localhost:1389",
+    "useSsl": false,
+    "bindDN": "cn=admin,dc=example,dc=com",
+    "bindPasswordFile": "/run/secrets/ldap-bind-password",
+    "userSearchBase": "dc=example,dc=com",
+    "userSearchFilter": "(&(objectClass=inetOrgPerson)(uid={username}))",
+    "userIdAttribute": "entryUUID",
+    "usernameAttribute": "uid",
+    "emailAttribute": "mail",
+    "displayNameAttribute": "cn",
+    "userStatusAttribute": "",
+    "searchScope": "sub",
+    "timeout": 5000
+  },
+  "localAdmin": {
+    "enabled": true,
+    "username": "opencode",
+    "passwordFile": "/run/secrets/opencode-local-admin-password"
+  },
+  "tokenTtl": 43200
+}

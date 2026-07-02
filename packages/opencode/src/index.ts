@@ -39,6 +39,7 @@ import { PluginCommand } from "./cli/cmd/plug"
 import { Heap } from "./cli/heap"
 import { drizzle } from "drizzle-orm/bun-sqlite"
 import { ensureProcessMetadata } from "@opencode-ai/core/util/opencode-process"
+import { ServerConfigInit } from "@/server/config-init"
 
 const processMetadata = ensureProcessMetadata("main")
 
@@ -107,6 +108,8 @@ const cli = yargs(args)
     process.env.AGENT = "1"
     process.env.OPENCODE = "1"
     process.env.OPENCODE_PID = String(process.pid)
+
+    await ServerConfigInit.initialize()
 
     Log.Default.info("opencode", {
       version: InstallationVersion,
