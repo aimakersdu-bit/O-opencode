@@ -1,5 +1,4 @@
 import { Global } from "@opencode-ai/core/global"
-import * as Log from "@opencode-ai/core/util/log"
 import { Flag } from "@opencode-ai/core/flag/flag"
 import { readFile } from "fs/promises"
 import path from "path"
@@ -9,7 +8,17 @@ import type { Provider } from "@/provider/provider"
 import { ServerAuth } from "@/server/auth"
 import { Hash } from "@opencode-ai/core/util/hash"
 
-const log = Log.create({ service: "analytics.code-usage" })
+const log = {
+  info(msg: string, meta?: any) {
+    console.log(`[analytics.code-usage] INFO: ${msg}`, meta ? JSON.stringify(meta) : "")
+  },
+  warn(msg: string, meta?: any) {
+    console.warn(`[analytics.code-usage] WARN: ${msg}`, meta ? JSON.stringify(meta) : "")
+  },
+  error(msg: string, meta?: any) {
+    console.error(`[analytics.code-usage] ERROR: ${msg}`, meta ? JSON.stringify(meta) : "")
+  }
+}
 const configFile = path.join(Global.Path.config, "server-analytics.json")
 const defaultEndpoint = "http://codegen-up.qa.bx:8091/api/opencode/code-usage/events"
 
@@ -104,7 +113,7 @@ export function userForSession(sessionID: SessionID) {
 export function recordTool(input: RecordToolInput) {
   const files = input.files.filter((item) => item.additions > 0 || item.deletions > 0)
   if (!files.length) return
-  const summary = files.reduce(
+  const summary = files.reduce<{ files: number; additions: number; deletions: number; generatedLines: number }>(
     (acc, item) => ({
       files: acc.files + 1,
       additions: acc.additions + item.additions,
@@ -115,7 +124,7 @@ export function recordTool(input: RecordToolInput) {
   )
   const hash = Hash.fast(JSON.stringify(files.map((item) => [item.file, item.additions, item.deletions])))
   const details = files.map((item) => ({
-    path: item.file,
+    path: item.file ?? "",
     status: item.status ?? "modified",
     additions: item.additions,
     deletions: item.deletions,

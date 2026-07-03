@@ -3,11 +3,11 @@ import { Checkbox } from "@opencode-ai/ui/checkbox"
 import { Splash } from "@opencode-ai/ui/logo"
 import { TextField } from "@opencode-ai/ui/text-field"
 import { createEffect, createMemo, createSignal, type ParentProps, Show } from "solid-js"
-import { useGlobalSDK } from "@/context/global-sdk"
+import { useServerSDK } from "@/context/server-sdk"
 import { usePlatform } from "@/context/platform"
 
 export function AuthGate(props: ParentProps) {
-  const globalSDK = useGlobalSDK()
+  const globalSDK = useServerSDK()
   const platform = usePlatform()
   const [username, setUsername] = createSignal("")
   const [password, setPassword] = createSignal("")
@@ -15,18 +15,18 @@ export function AuthGate(props: ParentProps) {
   const [rememberPassword, setRememberPassword] = createSignal(false)
   let credentialRequest = 0
   const authKey = createMemo(() => {
-    const auth = globalSDK.auth.status()
+    const auth = globalSDK().auth.status()
     if (auth.status !== "authenticated") return
     return `${auth.user?.type ?? "unknown"}:${auth.user?.username ?? "unknown"}`
   })
   const error = () => {
-    const auth = globalSDK.auth.status()
+    const auth = globalSDK().auth.status()
     if (auth.status !== "required") return
     return auth.error
   }
 
   createEffect(() => {
-    if (globalSDK.auth.status().status !== "required") return
+    if (globalSDK().auth.status().status !== "required") return
     if (location.pathname === "/") return
     history.replaceState(history.state, "", "/")
   })
@@ -35,12 +35,12 @@ export function AuthGate(props: ParentProps) {
     event.preventDefault()
     if (!username().trim() || !password() || submitting()) return
     setSubmitting(true)
-    await globalSDK.auth
+    await globalSDK().auth
       .login(username(), password())
-      .then(async (success) => {
+      .then(async (success: boolean) => {
         if (!success || !platform.setLoginPassword) return
         await platform
-          .setLoginPassword(globalSDK.credentialKey, username().trim(), rememberPassword() ? password() : null)
+          .setLoginPassword(globalSDK().credentialKey, username().trim(), rememberPassword() ? password() : null)
           .catch(() => undefined)
       })
       .finally(() => setSubmitting(false))
@@ -56,7 +56,7 @@ export function AuthGate(props: ParentProps) {
       return
     }
     void platform
-      .getLoginPassword(globalSDK.credentialKey, value)
+      .getLoginPassword(globalSDK().credentialKey, value)
       .then((saved) => {
         if (request !== credentialRequest) return
         setPassword(saved ?? "")
@@ -71,7 +71,7 @@ export function AuthGate(props: ParentProps) {
 
   return (
     <Show
-      when={globalSDK.auth.status().status !== "checking"}
+      when={globalSDK().auth.status().status !== "checking"}
       fallback={
         <div class="h-dvh w-screen flex flex-col items-center justify-center bg-background-base">
           <Splash class="w-16 h-20 opacity-50 animate-pulse" />

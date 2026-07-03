@@ -1,11 +1,21 @@
 import { Global } from "@opencode-ai/core/global"
 import { Flag } from "@opencode-ai/core/flag/flag"
-import * as Log from "@opencode-ai/core/util/log"
 import { createDecipheriv, createHash, randomBytes, scryptSync, timingSafeEqual } from "crypto"
 import { readFile } from "fs/promises"
 import path from "path"
 
-const log = Log.create({ service: "server.auth" })
+const log = {
+  info(msg: string, meta?: any) {
+    console.log(`[server.auth] INFO: ${msg}`, meta ? JSON.stringify(meta) : "")
+  },
+  warn(msg: string, meta?: any) {
+    console.warn(`[server.auth] WARN: ${msg}`, meta ? JSON.stringify(meta) : "")
+  },
+  error(msg: string, meta?: any) {
+    console.error(`[server.auth] ERROR: ${msg}`, meta ? JSON.stringify(meta) : "")
+  }
+}
+
 const configFile = path.join(Global.Path.config, "server-auth.json")
 const defaultLocalAdmin = {
   enabled: true,
@@ -359,7 +369,7 @@ async function validateLDAP(username: string, password: string) {
     userStatusAttribute: config.ldap.userStatusAttribute ?? "userAccountControl",
     searchScope: config.ldap.searchScope ?? "sub",
     timeout: config.ldap.timeout ?? 5000,
-  } satisfies Partial<ResolvedLDAPConfig>
+  } satisfies Partial<ResolvedLDAPConfigPartial>
   if (!ldap.serverUri || !ldap.userSearchBase || !ldap.userSearchFilter) {
     log.error("ldap configuration incomplete", {
       serverUri: Boolean(ldap.serverUri),
@@ -446,6 +456,8 @@ async function validateLDAP(username: string, password: string) {
     await client.unbind().catch(() => {})
   }
 }
+
+type ResolvedLDAPConfigPartial = ResolvedLDAPConfig
 
 function createToken(username: string, type: "ldap" | "local-admin", ttlSeconds: number): LoginResult {
   const token = randomBytes(32).toString("base64url")
@@ -571,3 +583,49 @@ export async function validateRequest(input: {
 }
 
 export * as ServerAuth from "./auth"
+
+import { ConfigService } from "@/effect/config-service"
+import { Config as EffectConfig, Context, Option, Redacted } from "effect"
+
+export type Credentials = {
+  password?: string
+  username?: string
+}
+
+export type DecodedCredentials = {
+  readonly username: string
+  readonly password: Redacted.Redacted
+}
+
+export class Config extends ConfigService.Service<Config>()("@opencode/ServerAuthConfig", {
+  password: EffectConfig.string("OPENCODE_SERVER_PASSWORD").pipe(EffectConfig.option),
+  username: EffectConfig.string("OPENCODE_SERVER_USERNAME").pipe(EffectConfig.withDefault("opencode")),
+}) {}
+
+export type Info = Context.Service.Shape<typeof Config>
+
+export function required(config: Info) {
+  return Option.isSome(config.password) && config.password.value !== ""
+}
+
+export function authorized(credentials: DecodedCredentials, config: Info) {
+  return (
+    Option.isSome(config.password) &&
+    credentials.username === config.username &&
+    Redacted.value(credentials.password) === config.password.value
+  )
+}
+
+export function header(credentials?: Credentials) {
+  const password = credentials?.password ?? Flag.OPENCODE_SERVER_PASSWORD
+  if (!password) return undefined
+
+  const username = credentials?.username ?? Flag.OPENCODE_SERVER_USERNAME ?? "opencode"
+  return `Basic ${Buffer.from(`${username}:${password}`).toString("base64")}`
+}
+
+export function headers(credentials?: Credentials) {
+  const authorization = header(credentials)
+  if (!authorization) return undefined
+  return { Authorization: authorization }
+}

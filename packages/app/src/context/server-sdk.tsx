@@ -1,0 +1,516 @@
+import type { Event } from "@opencode-ai/sdk/v2/client"
+import { createSimpleContext } from "@opencode-ai/ui/context"
+import { createGlobalEmitter } from "@solid-primitives/event-bus"
+import { makeEventListener } from "@solid-primitives/event-listener"
+import { type Accessor, batch, createMemo, onCleanup, onMount, createSignal, createEffect } from "solid-js"
+import { createSdkForServer } from "@/utils/server"
+import { useLanguage } from "./language"
+import { usePlatform } from "./platform"
+import { ServerConnection, useServer } from "./server"
+import { createRefCountMap } from "@/utils/refcount"
+import { useGlobal } from "./global"
+import { ServerScope } from "@/utils/server-scope"
+
+const isAbortError = (error: unknown) =>
+  error !== null && typeof error === "object" && "name" in error && error.name === "AbortError"
+
+const isStreamClosed = (error: unknown, signal?: AbortSignal) => isAbortError(error) || signal?.aborted === true
+type QueuedServerEvent = { directory: string; payload: Event }
+
+const coalescedKey = (event: QueuedServerEvent) => {
+  if (event.payload.type === "lsp.updated") return `lsp.updated:${event.directory}`
+  if (event.payload.type === "message.part.updated") {
+    const part = event.payload.properties.part
+    return `message.part.updated:${event.directory}:${part.messageID}:${part.id}`
+  }
+  return undefined
+}
+
+export function enqueueServerEvent(queue: QueuedServerEvent[], event: QueuedServerEvent) {
+  const key = coalescedKey(event)
+  const previous = queue[queue.length - 1]
+  if (key && previous && coalescedKey(previous) === key) {
+    queue[queue.length - 1] = event
+    return false
+  }
+  queue.push(event)
+  return true
+}
+
+export function coalesceServerEvents(events: QueuedServerEvent[]) {
+  const output: QueuedServerEvent[] = []
+  events.forEach((event) => {
+    if (event.payload.type !== "message.part.delta") {
+      output.push(event)
+      return
+    }
+    const props = event.payload.properties
+    const previous = output[output.length - 1]
+    if (
+      !previous ||
+      previous.payload.type !== "message.part.delta" ||
+      previous.directory !== event.directory ||
+      previous.payload.properties.messageID !== props.messageID ||
+      previous.payload.properties.partID !== props.partID ||
+      previous.payload.properties.field !== props.field
+    ) {
+      output.push({
+        directory: event.directory,
+        payload: { ...event.payload, properties: { ...props } },
+      })
+      return
+    }
+    output[output.length - 1] = {
+      directory: event.directory,
+      payload: {
+        ...event.payload,
+        properties: { ...props, delta: previous.payload.properties.delta + props.delta },
+      },
+    }
+  })
+  return output
+}
+
+export function resumeStreamAfterPageShow(event: PageTransitionEvent, start: () => unknown) {
+  if (!event.persisted) return
+  start()
+}
+
+function createServerSdkContextBase(server: ServerConnection.Any, scope: ServerScope) {
+  const platform = usePlatform()
+  const abort = new AbortController()
+
+  const authStorageKey = `opencode.auth:${server.http.url}`
+  const storedAuthToken = () => sessionStorage.getItem(authStorageKey) ?? undefined
+  const [authToken, setAuthToken] = createSignal<string | undefined>(storedAuthToken())
+  const [auth, setAuth] = createSignal<
+    | { status: "checking" }
+    | { status: "required"; error?: string }
+    | { status: "authenticated"; user?: { username: string; type: string }; expiresAt?: number }
+  >({ status: "checking" })
+  const [sessionTtl, setSessionTtl] = createSignal(0)
+  const [activeRequests, setActiveRequests] = createSignal(0)
+  const [busySessions, setBusySessions] = createSignal(0)
+  const workingSessions = new Set<string>()
+
+  const authHeader = () => {
+    const token = authToken()
+    if (!token) return
+    return `Bearer ${token}`
+  }
+
+  const rawFetch = () => platform.fetch ?? fetch
+  const serverUrl = (pathname: string) => new URL(pathname, server.http.url).toString()
+  const withAuthToken = (input: RequestInfo | URL) => {
+    const token = authToken()
+    if (!token) return input
+    const url =
+      input instanceof Request
+        ? new URL(input.url)
+        : input instanceof URL
+          ? new URL(input.toString())
+          : new URL(input, server.http.url)
+    url.searchParams.set("auth_token", token)
+    return input instanceof Request ? new Request(url, input) : url
+  }
+  const withAuthFetch =
+    (base: typeof fetch): typeof fetch =>
+    (async (input, init) => {
+      const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined))
+      const header = authHeader()
+      if (header) headers.set("authorization", header)
+      const method = (init?.method ?? (input instanceof Request ? input.method : "GET")).toUpperCase()
+      const pathname = new URL(
+        input instanceof Request ? input.url : input instanceof URL ? input.toString() : input,
+        server.http.url,
+      ).pathname
+      const active =
+        method !== "GET" &&
+        method !== "HEAD" &&
+        method !== "OPTIONS" &&
+        pathname !== "/log" &&
+        !pathname.startsWith("/sync/")
+      if (active) setActiveRequests((count) => count + 1)
+      return base(withAuthToken(input), {
+        ...init,
+        headers,
+      })
+        .then((response) => {
+          const state = auth()
+          if (response.ok && active && sessionTtl() > 0 && state.status === "authenticated") {
+            setAuth({ ...state, expiresAt: Date.now() + sessionTtl() })
+          }
+          return response
+        })
+        .finally(() => {
+          if (active) setActiveRequests((count) => Math.max(0, count - 1))
+        })
+    }) as typeof fetch
+  const authFetch: typeof fetch = ((input, init) => {
+    const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined))
+    const header = authHeader()
+    if (header) headers.set("authorization", header)
+    return rawFetch()(input, {
+      ...init,
+      headers,
+    })
+  }) as typeof fetch
+
+  const checkAuth = async (token = authToken()) => {
+    const headers = new Headers()
+    if (token) headers.set("authorization", `Bearer ${token}`)
+    const response = await rawFetch()(serverUrl("/auth/me"), { headers })
+    const body = (await response.json()) as { required: boolean; authenticated: boolean; user?: { username: string; type: string }; expiresAt?: number }
+    if (!body.required || body.authenticated) {
+      if (body.expiresAt) setSessionTtl(Math.max(0, body.expiresAt - Date.now()))
+      setAuth({
+        status: "authenticated",
+        user: body.user,
+        expiresAt: body.expiresAt,
+      })
+      return
+    }
+    setAuth({ status: "required" })
+  }
+
+  const login = async (username: string, password: string) => {
+    const response = await rawFetch()(serverUrl("/auth/login"), {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ username, password }),
+    }).catch(() => undefined)
+    if (!response || !response.ok) {
+      setAuth({ status: "required", error: "用户名或密码不正确" })
+      return false
+    }
+    const body = (await response.json()) as { token: string; user: { username: string; type: string }; expiresAt: number }
+    setAuthToken(body.token)
+    setSessionTtl(Math.max(0, body.expiresAt - Date.now()))
+    sessionStorage.setItem(authStorageKey, body.token)
+    setAuth({
+      status: "authenticated",
+      user: body.user,
+      expiresAt: body.expiresAt,
+    })
+    return true
+  }
+
+  const logout = async () => {
+    const token = authToken()
+    if (token) {
+      await rawFetch()(serverUrl("/auth/logout"), {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${token}`,
+        },
+      }).catch(() => {})
+    }
+    stop()
+    setAuthToken(undefined)
+    sessionStorage.removeItem(authStorageKey)
+    setAuth({ status: "required" })
+  }
+
+  const renewSession = async () => {
+    const response = await authFetch(serverUrl("/auth/renew"), { method: "POST" }).catch(() => undefined)
+    if (!response?.ok) return false
+    const body = (await response.json()) as { expiresAt: number }
+    const state = auth()
+    if (state.status !== "authenticated") return false
+    setSessionTtl(Math.max(0, body.expiresAt - Date.now()))
+    setAuth({ ...state, expiresAt: body.expiresAt })
+    return true
+  }
+
+  createEffect(() => {
+    if (busySessions() === 0) return
+    void renewSession()
+    const timer = setInterval(() => void renewSession(), 30_000)
+    onCleanup(() => clearInterval(timer))
+  })
+
+  createEffect(() => {
+    const state = auth()
+    if (state.status !== "authenticated" || !state.expiresAt) return
+    if (activeRequests() > 0 || busySessions() > 0) return
+    const timer = setTimeout(() => void logout(), Math.max(0, state.expiresAt - Date.now()))
+    onCleanup(() => clearTimeout(timer))
+  })
+
+  const tokenVal = storedAuthToken()
+  setAuthToken(tokenVal)
+  setAuth({ status: "checking" })
+  void checkAuth(tokenVal).catch(() => setAuth({ status: "required" }))
+
+  const eventFetch = (() => {
+    if (!platform.fetch || !server) return
+    try {
+      const url = new URL(server.http.url)
+      const loopback = url.hostname === "localhost" || url.hostname === "127.0.0.1" || url.hostname === "::1"
+      if (url.protocol === "http:" && !loopback) return platform.fetch
+    } catch {
+      return
+    }
+  })()
+
+  const eventSdk = createSdkForServer({
+    signal: abort.signal,
+    fetch: withAuthFetch(eventFetch ?? fetch),
+    server: server.http,
+  })
+  const emitter = createGlobalEmitter<{
+    [key: string]: Event
+  }>()
+
+  type Queued = QueuedServerEvent
+  const FLUSH_FRAME_MS = 16
+  const STREAM_YIELD_MS = 8
+  const RECONNECT_DELAY_MS = 250
+
+  let queue: Queued[] = []
+  let buffer: Queued[] = []
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let last = 0
+
+  const flush = () => {
+    if (timer) clearTimeout(timer)
+    timer = undefined
+
+    if (queue.length === 0) return
+
+    const events = queue
+    queue = buffer
+    buffer = events
+    queue.length = 0
+
+    last = Date.now()
+    const output = coalesceServerEvents(events)
+    batch(() => {
+      output.forEach((event) => emitter.emit(event.directory, event.payload))
+    })
+
+    buffer.length = 0
+  }
+
+  const schedule = () => {
+    if (timer) return
+    const elapsed = Date.now() - last
+    timer = setTimeout(flush, Math.max(0, FLUSH_FRAME_MS - elapsed))
+  }
+
+  let streamErrorLogged = false
+  const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
+  let attempt: AbortController | undefined
+  let run: Promise<void> | undefined
+  let started = false
+  let generation = 0
+  const HEARTBEAT_TIMEOUT_MS = 15_000
+  let lastEventAt = Date.now()
+  let heartbeat: ReturnType<typeof setTimeout> | undefined
+  const resetHeartbeat = () => {
+    lastEventAt = Date.now()
+    if (heartbeat) clearTimeout(heartbeat)
+    heartbeat = setTimeout(() => {
+      attempt?.abort()
+    }, HEARTBEAT_TIMEOUT_MS)
+  }
+  const clearHeartbeat = () => {
+    if (!heartbeat) return
+    clearTimeout(heartbeat)
+    heartbeat = undefined
+  }
+
+  const start = () => {
+    if (started) return run
+    started = true
+    const active = ++generation
+    const previous = run
+    const current = (async () => {
+      if (previous) await previous
+      // oxlint-disable-next-line no-unmodified-loop-condition -- `started` is set to false by stop() which also aborts; both flags are checked to allow graceful exit
+      while (!abort.signal.aborted && started && generation === active) {
+        attempt = new AbortController()
+        lastEventAt = Date.now()
+        const onAbort = () => {
+          attempt?.abort()
+        }
+        abort.signal.addEventListener("abort", onAbort)
+        try {
+          const events = await eventSdk.global.event({
+            signal: attempt.signal,
+            onSseError: (error) => {
+              if (isStreamClosed(error, attempt?.signal)) return
+              if (streamErrorLogged) return
+              streamErrorLogged = true
+              console.error("[global-sdk] event stream error", {
+                url: server.http.url,
+                fetch: eventFetch ? "platform" : "webview",
+                error,
+              })
+            },
+          })
+          let yielded = Date.now()
+          resetHeartbeat()
+          for await (const event of events.stream) {
+            resetHeartbeat()
+            streamErrorLogged = false
+            if (event.payload.type !== "sync") {
+              const directory = event.directory ?? "global"
+              const payload = event.payload as Event
+              if (payload.type === "session.status") {
+                if (payload.properties.status.type === "idle") workingSessions.delete(payload.properties.sessionID)
+                else workingSessions.add(payload.properties.sessionID)
+                setBusySessions(workingSessions.size)
+                if (workingSessions.size === 0) void renewSession()
+              }
+              if (enqueueServerEvent(queue, { directory, payload })) schedule()
+            }
+
+            if (Date.now() - yielded < STREAM_YIELD_MS) continue
+            yielded = Date.now()
+            await wait(0)
+          }
+        } catch (error) {
+          if (!isStreamClosed(error, attempt?.signal) && !streamErrorLogged) {
+            streamErrorLogged = true
+            console.error("[global-sdk] event stream failed", {
+              url: server.http.url,
+              fetch: eventFetch ? "platform" : "webview",
+              error,
+            })
+          }
+        } finally {
+          abort.signal.removeEventListener("abort", onAbort)
+          attempt = undefined
+          clearHeartbeat()
+        }
+
+        if (abort.signal.aborted || !started || generation !== active) return
+        await wait(RECONNECT_DELAY_MS)
+      }
+    })().finally(() => {
+      if (run !== current) return
+      run = undefined
+      flush()
+    })
+    run = current
+    return run
+  }
+
+  const stop = () => {
+    started = false
+    generation++
+    attempt?.abort()
+    clearHeartbeat()
+  }
+
+  onMount(() => {
+    makeEventListener(window, "pagehide", stop)
+    makeEventListener(window, "pageshow", (event) => resumeStreamAfterPageShow(event, start))
+    makeEventListener(document, "visibilitychange", () => {
+      if (document.visibilityState !== "visible") return
+      if (!started) return
+      if (Date.now() - lastEventAt < HEARTBEAT_TIMEOUT_MS) return
+      attempt?.abort()
+    })
+  })
+
+  onCleanup(() => {
+    stop()
+    abort.abort()
+    flush()
+  })
+
+  const sdk = createSdkForServer({
+    server: server.http,
+    fetch: withAuthFetch(platform.fetch ?? fetch),
+    throwOnError: true,
+  })
+
+  return {
+    server,
+    scope,
+    url: server.http.url,
+    credentialKey: ServerConnection.key(server),
+    client: sdk,
+    auth: {
+      status: auth,
+      login,
+      logout,
+    },
+    event: {
+      on: emitter.on.bind(emitter),
+      listen: emitter.listen.bind(emitter),
+      start,
+    },
+    createClient(opts: Omit<Parameters<typeof createSdkForServer>[0], "server" | "fetch">) {
+      return createSdkForServer({
+        server: server.http,
+        fetch: withAuthFetch(platform.fetch ?? fetch),
+        ...opts,
+      })
+    },
+  }
+}
+
+type ServerSDKBase = ReturnType<typeof createServerSdkContextBase>
+export type ServerSDK = ServerSDKBase & {
+  ensureDirSdkContext: (directory: string) => ReturnType<typeof createDirSdkContext>
+}
+
+export function createServerSdkContext(server: ServerConnection.Any, scope: ServerScope): ServerSDK {
+  const sdk = createServerSdkContextBase(server, scope)
+  return Object.assign(sdk, {
+    ensureDirSdkContext: createRefCountMap((dir) => createDirSdkContext(dir, sdk)),
+  })
+}
+
+export const { use: useServerSDK, provider: ServerSDKProvider } = createSimpleContext({
+  name: "ServerSDK",
+  // Returns an accessor so the resolved server can change reactively (e.g. a
+  // /new-session draft retargeting its server) without re-instantiating the subtree.
+  init: (props: { server?: Accessor<ServerConnection.Any | undefined> }) => {
+    const global = useGlobal()
+    const language = useLanguage()
+    const server = useServer()
+
+    return createMemo<ServerSDK>(() => {
+      const conn = props.server?.() ?? server.current
+      if (!conn) throw new Error(language.t("error.serverSDK.noServerAvailable"))
+      return global.ensureServerCtx(conn).sdk
+    })
+  },
+})
+
+type SDKEventMap = {
+  [key in Event["type"]]: Extract<Event, { type: key }>
+}
+
+function createDirSdkContext(directory: string, serverSDK: ServerSDKBase) {
+  const client = serverSDK.createClient({
+    directory,
+    throwOnError: true,
+  })
+
+  const emitter = createGlobalEmitter<SDKEventMap>()
+
+  const unsub = serverSDK.event.on(directory, (event) => {
+    emitter.emit(event.type, event)
+  })
+  onCleanup(unsub)
+
+  return {
+    scope: serverSDK.scope,
+    directory,
+    client,
+    event: emitter,
+    get url() {
+      return serverSDK.url
+    },
+    createClient(opts: Parameters<typeof serverSDK.createClient>[0]) {
+      return serverSDK.createClient(opts)
+    },
+  }
+}
