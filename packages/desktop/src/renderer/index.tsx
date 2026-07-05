@@ -259,8 +259,26 @@ const createPlatform = (windowState: DesktopWindowState): Platform => {
       }
     },
 
-    fetch: (input, init) => {
-      return fetch(input, init)
+    fetch: async (input, init) => {
+      const request = new Request(input, init)
+      const fallback = request.clone()
+      try {
+        return await fetch(request)
+      } catch (error) {
+        const url = new URL(fallback.url)
+        if (!["localhost", "127.0.0.1", "::1"].includes(url.hostname)) throw error
+        const response = await window.api.fetchLoopback({
+          url: fallback.url,
+          method: fallback.method,
+          headers: [...fallback.headers.entries()],
+          body: fallback.method === "GET" || fallback.method === "HEAD" ? undefined : await fallback.arrayBuffer(),
+        })
+        return new Response([204, 205, 304].includes(response.status) ? null : response.body, {
+          status: response.status,
+          statusText: response.statusText,
+          headers: response.headers,
+        })
+      }
     },
 
     getDefaultServer: async () => {

@@ -86,6 +86,30 @@ function prepareSidecarEnv(password: string, userDataPath: string) {
     OPENCODE_SERVER_PASSWORD: password,
     XDG_STATE_HOME: process.env.XDG_STATE_HOME ?? userDataPath,
   })
+  appendWindowsGitPath()
+}
+
+function appendWindowsGitPath() {
+  if (process.platform !== "win32") return
+
+  const key = process.env.Path !== undefined ? "Path" : "PATH"
+  const current = process.env[key] ?? ""
+  const existing = current
+    .split(";")
+    .map((item) => item.trim().toLowerCase())
+    .filter(Boolean)
+  const candidates = [
+    process.env.ProgramFiles ? `${process.env.ProgramFiles}\\Git\\cmd` : undefined,
+    process.env.ProgramFiles ? `${process.env.ProgramFiles}\\Git\\bin` : undefined,
+    process.env["ProgramFiles(x86)"] ? `${process.env["ProgramFiles(x86)"]}\\Git\\cmd` : undefined,
+    process.env["ProgramFiles(x86)"] ? `${process.env["ProgramFiles(x86)"]}\\Git\\bin` : undefined,
+    process.env.LocalAppData ? `${process.env.LocalAppData}\\Programs\\Git\\cmd` : undefined,
+    process.env.LocalAppData ? `${process.env.LocalAppData}\\Programs\\Git\\bin` : undefined,
+  ].filter((item): item is string => Boolean(item))
+  const next = candidates.filter((item) => !existing.includes(item.toLowerCase()))
+
+  if (next.length === 0) return
+  process.env[key] = current ? `${current};${next.join(";")}` : next.join(";")
 }
 
 function ensureLoopbackNoProxy() {

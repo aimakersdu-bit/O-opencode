@@ -40,6 +40,20 @@ export type FatalRendererError = {
   os?: string
 }
 
+export type LoopbackFetchRequest = {
+  url: string
+  method: string
+  headers: [string, string][]
+  body?: ArrayBuffer
+}
+
+export type LoopbackFetchResponse = {
+  status: number
+  statusText: string
+  headers: [string, string][]
+  body: ArrayBuffer
+}
+
 export type ElectronAPI = {
   killSidecar: () => Promise<void>
   installCli: () => Promise<string>
@@ -54,6 +68,7 @@ export type ElectronAPI = {
   parseMarkdownCommand: (markdown: string) => Promise<string>
   checkAppExists: (appName: string) => Promise<boolean>
   resolveAppPath: (appName: string) => Promise<string | null>
+  fetchLoopback: (request: LoopbackFetchRequest) => Promise<LoopbackFetchResponse>
   storeGet: (name: string, key: string) => Promise<string | null>
   storeSet: (name: string, key: string, value: string) => Promise<void>
   storeDelete: (name: string, key: string) => Promise<void>

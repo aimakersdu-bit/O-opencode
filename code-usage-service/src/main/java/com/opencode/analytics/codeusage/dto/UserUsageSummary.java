@@ -20,6 +20,16 @@ public class UserUsageSummary {
     this.generatedLines = generatedLines;
   }
 
+  public UserUsageSummary(String username, String eventType, Long events, Long files, Long additions,
+      Long deletions, Long generatedLines) {
+    this(username, eventType, valueOrZero(events), valueOrZero(files), valueOrZero(additions),
+        valueOrZero(deletions), valueOrZero(generatedLines));
+  }
+
+  private static long valueOrZero(Long value) {
+    return value == null ? 0L : value.longValue();
+  }
+
   public String getUsername() { return username; }
   public String getEventType() { return eventType; }
   public long getEvents() { return events; }

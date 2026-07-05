@@ -480,13 +480,14 @@ function createToken(username: string, type: "ldap" | "local-admin", ttlSeconds:
 }
 
 export async function enabled() {
+  if (Flag.OPENCODE_CLIENT !== "desktop") return false
   const config = await authConfig()
   return config?.type === "ldap" || config?.localAdmin?.enabled === true
 }
 
 export async function login(username: string, password: string) {
   const config = await authConfig()
-  const ttl = config?.tokenTtl ?? 12 * 60 * 60
+  const ttl = config?.tokenTtl ?? 7 * 24 * 60 * 60
   if (await validateLocalAdmin(username, password)) return createToken(username, "local-admin", ttl)
   const ldapUsername = await validateLDAP(username, password)
   if (ldapUsername) return createToken(ldapUsername, "ldap", ttl)
@@ -564,9 +565,7 @@ export async function validateRequest(input: {
     const authTokenBearer = validateBearer(`Bearer ${input.authToken}`, input.renew)
     if (authTokenBearer) return true
   }
-  if (!(await enabled())) {
-    if (!Flag.OPENCODE_SERVER_PASSWORD) return true
-  }
+  if (!(await enabled())) return true
 
   const authorization = input.authorization ?? (input.authToken ? `Basic ${input.authToken}` : undefined)
   if (!authorization?.startsWith("Basic ")) return false
@@ -605,6 +604,7 @@ export class Config extends ConfigService.Service<Config>()("@opencode/ServerAut
 export type Info = Context.Service.Shape<typeof Config>
 
 export function required(config: Info) {
+  if (Flag.OPENCODE_CLIENT !== "desktop") return false
   return Option.isSome(config.password) && config.password.value !== ""
 }
 
