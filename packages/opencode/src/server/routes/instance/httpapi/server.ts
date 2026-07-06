@@ -191,6 +191,48 @@ const docRoute = HttpRouter.use((router) => router.add("GET", "/doc", () => Effe
   Layer.provide(authOnlyRouterLayer),
 )
 
+const authRoutes = HttpRouter.use((router) =>
+  Effect.gen(function* () {
+    yield* router.add("GET", "/auth/me", (request) =>
+      Effect.promise(async () => {
+        if (!(await ServerAuth.enabled()))
+          return HttpServerResponse.jsonUnsafe({ required: false, authenticated: true })
+        const auth = ServerAuth.validateBearer(request.headers.authorization)
+        if (!auth)
+          return HttpServerResponse.jsonUnsafe({ required: true, authenticated: false }, { status: 401 })
+        return HttpServerResponse.jsonUnsafe({
+          required: true,
+          authenticated: true,
+          user: { username: auth.username, type: auth.type },
+          expiresAt: auth.expiresAt,
+        })
+      }),
+    )
+    yield* router.add("POST", "/auth/login", (request) =>
+      Effect.gen(function* () {
+        const body = yield* request.json.pipe(Effect.catch(() => Effect.succeed(undefined)))
+        const input = body && typeof body === "object" && !Array.isArray(body) ? body : undefined
+        const username = input && "username" in input && typeof input.username === "string" ? input.username.trim() : ""
+        const password = input && "password" in input && typeof input.password === "string" ? input.password : ""
+        if (!username || !password)
+          return HttpServerResponse.jsonUnsafe({ message: "Username and password are required" }, { status: 400 })
+        const result = yield* Effect.promise(() => ServerAuth.login(username, password))
+        if (!result) return HttpServerResponse.jsonUnsafe({ message: "Unauthorized" }, { status: 401 })
+        return HttpServerResponse.jsonUnsafe(result)
+      }),
+    )
+    yield* router.add("POST", "/auth/renew", (request) => {
+      const auth = ServerAuth.validateBearer(request.headers.authorization, true)
+      if (!auth) return Effect.succeed(HttpServerResponse.jsonUnsafe({ message: "Unauthorized" }, { status: 401 }))
+      return Effect.succeed(HttpServerResponse.jsonUnsafe({ expiresAt: auth.expiresAt }))
+    })
+    yield* router.add("POST", "/auth/logout", (request) => {
+      ServerAuth.logout(request.headers.authorization)
+      return Effect.succeed(HttpServerResponse.jsonUnsafe({ ok: true }))
+    })
+  }),
+)
+
 const uiRoute = HttpRouter.use((router) =>
   Effect.gen(function* () {
     const fs = yield* FSUtil.Service
@@ -279,6 +321,7 @@ export function createRoutes(
     ptyConnectApiRoutes,
     instanceRoutes,
     serverRoutes,
+    authRoutes,
     docRoute,
     uiRoute,
   ).pipe(

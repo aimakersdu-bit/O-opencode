@@ -362,6 +362,7 @@ export function createPromptSubmit(input: PromptSubmitInput) {
     }
 
     let session = input.info()
+    if (!session && params.id) session = await serverSync().session.resolve(params.id).catch(() => undefined)
     let pendingNavigation: string | undefined
     if (!session && isNewSession) {
       const created = await client.session

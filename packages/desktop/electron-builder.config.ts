@@ -3,7 +3,7 @@ import path from "node:path"
 import { fileURLToPath } from "node:url"
 import { promisify } from "node:util"
 
-import type { Configuration } from "electron-builder"
+import type { AfterPackContext, Configuration } from "electron-builder"
 
 const execFileAsync = promisify(execFile)
 const packageDir = path.dirname(fileURLToPath(import.meta.url))
@@ -24,6 +24,17 @@ async function signWindows(configuration: { path: string }) {
     ["-NoLogo", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", signScript, configuration.path],
     { cwd: rootDir },
   )
+}
+
+async function signMacAdhoc(context: AfterPackContext) {
+  if (context.electronPlatformName !== "darwin") return
+  await execFileAsync("codesign", [
+    "--force",
+    "--deep",
+    "--sign",
+    "-",
+    path.join(context.appOutDir, `${context.packager.appInfo.productFilename}.app`),
+  ])
 }
 
 const channel = (() => {
@@ -51,6 +62,17 @@ const msgpackrPackages = [
   "msgpackr-extract-win32-x64",
 ]
 
+const watcherPackages = [
+  "watcher-darwin-arm64",
+  "watcher-darwin-x64",
+  "watcher-linux-arm64-glibc",
+  "watcher-linux-arm64-musl",
+  "watcher-linux-x64-glibc",
+  "watcher-linux-x64-musl",
+  "watcher-win32-arm64",
+  "watcher-win32-x64",
+]
+
 const targetPtyPackage = (() => {
   const target = process.env.OPENCODE_DESKTOP_TARGET
   if (!target) return
@@ -67,6 +89,14 @@ const targetMsgpackrPackage = (() => {
   throw new Error(`Unsupported OPENCODE_DESKTOP_TARGET: ${target}`)
 })()
 
+const targetWatcherPackage = (() => {
+  const target = process.env.OPENCODE_DESKTOP_TARGET
+  if (!target) return
+  const name = `watcher-${target}`
+  if (watcherPackages.includes(name)) return name
+  throw new Error(`Unsupported OPENCODE_DESKTOP_TARGET: ${target}`)
+})()
+
 const APP_IDS = {
   dev: "ai.opencode.desktop.dev",
   beta: "ai.opencode.desktop.beta",
@@ -74,6 +104,7 @@ const APP_IDS = {
 } as const
 
 const getBase = (appId: string): Configuration => ({
+  afterPack: signMacAdhoc,
   artifactName: "opencode-desktop-${os}-${arch}.${ext}",
   directories: {
     output: "dist",
@@ -92,6 +123,11 @@ const getBase = (appId: string): Configuration => ({
       ? msgpackrPackages
           .filter((name) => name !== targetMsgpackrPackage)
           .map((name) => `!node_modules/@msgpackr-extract/${name}/**/*`)
+      : []),
+    ...(targetWatcherPackage
+      ? watcherPackages
+          .filter((name) => name !== targetWatcherPackage)
+          .map((name) => `!node_modules/@parcel/${name}/**/*`)
       : []),
   ],
   extraResources: [
@@ -127,7 +163,8 @@ const getBase = (appId: string): Configuration => ({
     verifyUpdateCodeSignature: false,
   },
   nsis: {
-    oneClick: true,
+    oneClick: false,
+    allowToChangeInstallationDirectory: true,
     perMachine: false,
     installerIcon: `resources/icons/icon.ico`,
     installerHeaderIcon: `resources/icons/icon.ico`,

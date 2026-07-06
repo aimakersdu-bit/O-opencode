@@ -365,10 +365,24 @@ const layer = Layer.effect(
 
     const initGit = Effect.fn("Project.initGit")(function* (input: { directory: string; project: Info }) {
       if (input.project.vcs === "git") return input.project
-      if (!(yield* Effect.sync(() => which("git")))) throw new Error("Git is not installed")
+      const gitPath = yield* Effect.sync(() => which("git"))
+      if (!gitPath) {
+        yield* Effect.logError("failed to initialize git repository: git not found", {
+          directory: input.directory,
+          path: process.env.PATH ?? process.env.Path ?? "",
+        })
+        throw new Error("Git is not installed or not available in PATH")
+      }
       const result = yield* git(["init", "--quiet"], { cwd: input.directory })
       if (result.code !== 0) {
-        throw new Error(result.stderr.trim() || result.text.trim() || "Failed to initialize git repository")
+        const message = result.stderr.trim() || result.text.trim() || "Failed to initialize git repository"
+        yield* Effect.logError("failed to initialize git repository", {
+          directory: input.directory,
+          git: gitPath,
+          exitCode: result.code,
+          message,
+        })
+        throw new Error(message)
       }
       const { project } = yield* fromDirectory(input.directory)
       return project

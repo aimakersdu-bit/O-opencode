@@ -9,11 +9,15 @@ import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.List;
 import org.springframework.dao.DuplicateKeyException;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class CodeUsageService {
+  private static final Logger log = LoggerFactory.getLogger(CodeUsageService.class);
+
   private final CodeUsageMapper mapper;
 
   public CodeUsageService(CodeUsageMapper mapper) {
@@ -49,6 +53,10 @@ public class CodeUsageService {
           createdAt
       ));
     } catch (DuplicateKeyException ignored) {
+      log.info("skip duplicate code usage event eventId={} username={} eventType={}",
+          request.getEventId(),
+          request.getUsername(),
+          request.getEventType());
       return false;
     }
 
@@ -67,19 +75,30 @@ public class CodeUsageService {
           createdAt
       ));
     }
+    log.info("recorded code usage event eventId={} username={} eventType={} files={} additions={} deletions={} generatedLines={}",
+        request.getEventId(),
+        request.getUsername(),
+        blankDefault(request.getEventType(), "applied_code"),
+        totals.files,
+        totals.additions,
+        totals.deletions,
+        totals.generatedLines);
     return true;
   }
 
   public List<UserUsageSummary> summary(String from, String to) {
-    return mapper.selectSummary(
+    List<UserUsageSummary> rows = mapper.selectSummary(
         Timestamp.from(parseTime(from, Instant.EPOCH)),
         Timestamp.from(parseTime(to, Instant.now()))
     );
+    log.info("loaded code usage summary rows={} from={} to={}", rows.size(), from, to);
+    return rows;
   }
 
   public String exportCsv(String from, String to) {
     StringBuilder builder = new StringBuilder("username,event_type,events,files,additions,deletions,generated_lines\n");
-    for (UserUsageSummary row : summary(from, to)) {
+    List<UserUsageSummary> rows = summary(from, to);
+    for (UserUsageSummary row : rows) {
       builder
           .append(cell(row.getUsername())).append(',')
           .append(cell(row.getEventType())).append(',')
@@ -89,6 +108,7 @@ public class CodeUsageService {
           .append(row.getDeletions()).append(',')
           .append(row.getGeneratedLines()).append('\n');
     }
+    log.info("built code usage csv rows={} from={} to={}", rows.size(), from, to);
     return builder.toString();
   }
 

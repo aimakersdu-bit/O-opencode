@@ -24,7 +24,7 @@ const defaultEndpoint = "http://codegen-up.qa.bx:8091/api/opencode/code-usage/ev
 
 type AuthUser = {
   username: string
-  type: "ldap" | "local-admin" | "anonymous"
+  type: "ldap" | "local-admin" | "server-generated"
 }
 
 type CodeUsageConfig = {
@@ -107,7 +107,7 @@ export function userForSession(sessionID: SessionID) {
   if (user) return user
   const latest = ServerAuth.latestAuthenticatedUser()
   if (latest) return latest
-  return { username: "anonymous", type: "anonymous" as const }
+  return { username: "opencode服务端生成", type: "server-generated" as const }
 }
 
 export function recordTool(input: RecordToolInput) {

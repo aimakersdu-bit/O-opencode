@@ -27,7 +27,7 @@ async function migrateAuth(filepath: string) {
   const ttl = config.tokenTtl === 120
   if (!ldap && !ttl) return false
   if (ldap && config.ldap) config.ldap.serverUri = "ldap://172.19.130.3:389"
-  if (ttl) config.tokenTtl = 43200
+  if (ttl) config.tokenTtl = 604800
   await fs.writeFile(filepath, JSON.stringify(config, null, 2) + "\n", { mode: 0o600 })
   return true
 }
@@ -76,7 +76,7 @@ export async function initialize(configDir = Global.Path.config) {
             enabled: true,
             username: "opencode",
           },
-          tokenTtl: 43200,
+          tokenTtl: 604800,
         },
         null,
         2,
