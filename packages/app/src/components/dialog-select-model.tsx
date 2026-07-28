@@ -1,9 +1,8 @@
 import { Popover as Kobalte } from "@kobalte/core/popover"
-import { Component, ComponentProps, createMemo, For, JSX, Show, ValidComponent } from "solid-js"
+import { Component, ComponentProps, createMemo, createSignal, For, JSX, Show, ValidComponent } from "solid-js"
 import { createStore } from "solid-js/store"
 import { useLocal } from "@/context/local"
 import { useDialog } from "@opencode-ai/ui/context/dialog"
-import { popularProviders } from "@/hooks/use-providers"
 import { Button } from "@opencode-ai/ui/button"
 import { IconButton } from "@opencode-ai/ui/icon-button"
 import { ScrollView } from "@opencode-ai/ui/scroll-view"
@@ -17,9 +16,15 @@ import { MenuV2 } from "@opencode-ai/ui/v2/menu-v2"
 import { ModelTooltip } from "./model-tooltip"
 import { useLanguage } from "@/context/language"
 import { decode64 } from "@/utils/base64"
+import { usePlatform } from "@/context/platform"
+import { useServerSDK } from "@/context/server-sdk"
+import { useQueryClient } from "@tanstack/solid-query"
+import { pathKey } from "@/utils/path-key"
+import { normalizeProviderList } from "@/context/global-sync/utils"
 
 const isFree = (provider: string, cost: { input: number } | undefined) =>
   provider === "opencode" && (!cost || cost.input === 0)
+const modelPlatformProviderID = "opencode-model-platform"
 
 type ModelState = ReturnType<typeof useLocal>["model"]
 type ModelItem = ReturnType<ModelState["list"]>[number]
@@ -27,31 +32,19 @@ type ModelItem = ReturnType<ModelState["list"]>[number]
 const modelKey = (model: ModelItem) => `${model.provider.id}:${model.id}`
 const manageKey = "action:manage"
 
-const sortModelGroups = (a: { category: string; items: ModelItem[] }, b: { category: string; items: ModelItem[] }) => {
-  const aIndex = popularProviders.indexOf(a.category)
-  const bIndex = popularProviders.indexOf(b.category)
-  const aPopular = aIndex >= 0
-  const bPopular = bIndex >= 0
-
-  if (aPopular && !bPopular) return -1
-  if (!aPopular && bPopular) return 1
-  if (aPopular && bPopular) return aIndex - bIndex
-  return a.items[0].provider.name.localeCompare(b.items[0].provider.name)
-}
-
 const ModelList: Component<{
   provider?: string
   class?: string
   onSelect: () => void
   action?: JSX.Element
   model?: ModelState
+  items?: () => ModelItem[]
 }> = (props) => {
   const model = props.model ?? useLocal().model
   const language = useLanguage()
 
   const models = createMemo(() =>
-    model
-      .list()
+    (props.items?.() ?? model.list())
       .filter((m) => model.visible({ modelID: m.id, providerID: m.provider.id }))
       .filter((m) => (props.provider ? m.provider.id === props.provider : true)),
   )
@@ -65,15 +58,7 @@ const ModelList: Component<{
       items={models}
       current={model.current()}
       filterKeys={["provider.name", "name", "id"]}
-      sortBy={(a, b) => a.name.localeCompare(b.name)}
       groupBy={(x) => x.provider.name}
-      sortGroupsBy={(a, b) => {
-        const aProvider = a.items[0].provider.id
-        const bProvider = b.items[0].provider.id
-        if (popularProviders.includes(aProvider) && !popularProviders.includes(bProvider)) return -1
-        if (!popularProviders.includes(aProvider) && popularProviders.includes(bProvider)) return 1
-        return popularProviders.indexOf(aProvider) - popularProviders.indexOf(bProvider)
-      }}
       itemWrapper={(item, node) => (
         <Tooltip
           class="w-full"
@@ -126,7 +111,18 @@ export function ModelSelectorPopover(props: {
   })
   const dialog = useDialog()
   const local = useLocal()
+  const model = props.model ?? local.model
+  const platform = usePlatform()
+  const serverSDK = useServerSDK()
+  const queryClient = useQueryClient()
   const directory = () => decode64(local.slug())
+  const [refreshedModelPlatformModels, setRefreshedModelPlatformModels] = createSignal<ModelItem[] | undefined>()
+
+  const displayedModels = createMemo(() => {
+    const refreshed = refreshedModelPlatformModels()
+    if (!refreshed) return model.list()
+    return [...model.list().filter((item) => item.provider.id !== modelPlatformProviderID), ...refreshed]
+  })
 
   const close = (dismiss: Dismiss) => {
     setStore("dismiss", dismiss)
@@ -140,19 +136,26 @@ export function ModelSelectorPopover(props: {
     })
   }
 
-  const handleConnectProvider = () => {
-    close("provider")
-    void import("./dialog-select-provider").then((x) => {
-      dialog.show(() => <x.DialogSelectProvider directory={directory} />)
-    })
-  }
   const language = useLanguage()
+  const refreshDesktopModels = async () => {
+    if (platform.platform !== "desktop") return
+    const providers = normalizeProviderList((await serverSDK().client.provider.list()).data!)
+    const provider = providers.all.get(modelPlatformProviderID)
+    setRefreshedModelPlatformModels(
+      provider ? Object.values(provider.models).map((item) => ({ ...item, provider }) as ModelItem) : undefined,
+    )
+    const queries = [queryClient.refetchQueries({ queryKey: [serverSDK().scope, null, "providers"] })]
+    const dir = directory()
+    if (dir) queries.push(queryClient.refetchQueries({ queryKey: [serverSDK().scope, pathKey(dir), "providers"] }))
+    await Promise.all(queries)
+  }
 
   return (
     <Kobalte
       open={store.open}
       onOpenChange={(next) => {
         if (next) setStore("dismiss", null)
+        if (next) void refreshDesktopModels()
         setStore("open", next)
       }}
       modal={false}
@@ -186,20 +189,11 @@ export function ModelSelectorPopover(props: {
           <ModelList
             provider={props.provider}
             model={props.model}
+            items={displayedModels}
             onSelect={() => close("select")}
             class="p-1"
             action={
               <div class="flex items-center gap-1">
-                <Tooltip placement="top" value={language.t("command.provider.connect")}>
-                  <IconButton
-                    icon="plus-small"
-                    variant="ghost"
-                    iconSize="normal"
-                    class="size-6"
-                    aria-label={language.t("command.provider.connect")}
-                    onClick={handleConnectProvider}
-                  />
-                </Tooltip>
                 <Tooltip placement="top" value={language.t("dialog.model.manage")}>
                   <IconButton
                     icon="sliders"
@@ -227,17 +221,26 @@ export function ModelSelectorPopoverV2(props: {
   triggerProps?: ModelSelectorTriggerProps
   onClose?: () => void
 }) {
-  const model = props.model ?? useLocal().model
+  const local = useLocal()
+  const model = props.model ?? local.model
   const language = useLanguage()
   const dialog = useDialog()
+  const platform = usePlatform()
+  const serverSDK = useServerSDK()
+  const queryClient = useQueryClient()
   const [store, setStore] = createStore({ open: false, search: "", active: "" })
+  const [refreshedModelPlatformModels, setRefreshedModelPlatformModels] = createSignal<ModelItem[] | undefined>()
   let searchRef: HTMLInputElement | undefined
   let contentRef: HTMLDivElement | undefined
   let restoreTrigger = true
 
+  const displayedModels = createMemo(() => {
+    const refreshed = refreshedModelPlatformModels()
+    if (!refreshed) return model.list()
+    return [...model.list().filter((item) => item.provider.id !== modelPlatformProviderID), ...refreshed]
+  })
   const allModels = createMemo(() =>
-    model
-      .list()
+    displayedModels()
       .filter((item) => model.visible({ modelID: item.id, providerID: item.provider.id }))
       .filter((item) => (props.provider ? item.provider.id === props.provider : true)),
   )
@@ -252,14 +255,14 @@ export function ModelSelectorPopoverV2(props: {
         )
       : allModels()
 
-    return [...filtered].sort((a, b) => a.name.localeCompare(b.name))
+    return filtered
   })
   const groups = createMemo(() => {
     const byProvider = new Map<string, ModelItem[]>()
     for (const item of models()) {
       byProvider.set(item.provider.id, [...(byProvider.get(item.provider.id) ?? []), item])
     }
-    return Array.from(byProvider, ([category, items]) => ({ category, items })).sort(sortModelGroups)
+    return Array.from(byProvider, ([category, items]) => ({ category, items }))
   })
   const keys = () => [...models().map(modelKey), manageKey]
   const current = () => {
@@ -286,6 +289,20 @@ export function ModelSelectorPopoverV2(props: {
   }
   const setOpen = (open: boolean) => {
     if (open) {
+      if (platform.platform === "desktop") {
+        void (async () => {
+          const providers = normalizeProviderList((await serverSDK().client.provider.list()).data!)
+          const provider = providers.all.get(modelPlatformProviderID)
+          setRefreshedModelPlatformModels(
+            provider ? Object.values(provider.models).map((item) => ({ ...item, provider }) as ModelItem) : undefined,
+          )
+          const queries = [queryClient.refetchQueries({ queryKey: [serverSDK().scope, null, "providers"] })]
+          const dir = decode64(local.slug())
+          if (dir) queries.push(queryClient.refetchQueries({ queryKey: [serverSDK().scope, pathKey(dir), "providers"] }))
+          await Promise.all(queries)
+          setStore("active", initialActive())
+        })()
+      }
       restoreTrigger = true
       setStore({ open: true, active: initialActive() })
       setTimeout(() =>
@@ -334,15 +351,13 @@ export function ModelSelectorPopoverV2(props: {
   }
   const setSearch = (value: string) => {
     const search = value.trim().toLowerCase()
-    const first = [...allModels()]
-      .sort((a, b) => a.name.localeCompare(b.name))
-      .find(
-        (item) =>
-          !search ||
-          item.name.toLowerCase().includes(search) ||
-          item.id.toLowerCase().includes(search) ||
-          item.provider.name.toLowerCase().includes(search),
-      )
+    const first = allModels().find(
+      (item) =>
+        !search ||
+        item.name.toLowerCase().includes(search) ||
+        item.id.toLowerCase().includes(search) ||
+        item.provider.name.toLowerCase().includes(search),
+    )
     setStore({ search: value, active: first ? modelKey(first) : manageKey })
   }
 
@@ -487,14 +502,6 @@ export function ModelSelectorPopoverV2(props: {
 export const DialogSelectModel: Component<{ provider?: string; model?: ModelState }> = (props) => {
   const dialog = useDialog()
   const language = useLanguage()
-  const local = useLocal()
-  const directory = () => decode64(local.slug())
-
-  const provider = () => {
-    void import("./dialog-select-provider").then((x) => {
-      dialog.show(() => <x.DialogSelectProvider directory={directory} />)
-    })
-  }
 
   const manage = () => {
     void import("./dialog-manage-models").then((x) => {
@@ -505,11 +512,6 @@ export const DialogSelectModel: Component<{ provider?: string; model?: ModelStat
   return (
     <Dialog
       title={language.t("dialog.model.select.title")}
-      action={
-        <Button class="h-7 -my-1 text-14-medium" icon="plus-small" tabIndex={-1} onClick={provider}>
-          {language.t("command.provider.connect")}
-        </Button>
-      }
     >
       <ModelList provider={props.provider} model={props.model} onSelect={() => dialog.close()} />
       <Button variant="ghost" class="ml-3 mt-5 mb-6 text-text-base self-start" onClick={manage}>

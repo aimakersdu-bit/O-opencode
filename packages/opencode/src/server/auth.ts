@@ -17,6 +17,7 @@ const log = {
 }
 
 const configFile = path.join(Global.Path.config, "server-auth.json")
+const defaultRemoteLdapEndpoint = "http://codegen-up.qa.bx:8091/api/opencode/auth/ldap-login"
 const defaultLocalAdmin = {
   enabled: true,
   username: "opencode",
@@ -27,6 +28,13 @@ const ldapBindPasswordKey = "LWQOJuJjVsmTIyFOkJxaB7o3/bTTf29GMQSoFJsyWVM="
 
 type AuthConfig = {
   type: "ldap"
+  remoteLdap?: {
+    enabled?: boolean
+    endpoint?: string
+    timeout?: number
+    token?: string
+    tokenFile?: string
+  }
   ldap?: {
     serverUri?: string
     useSsl?: boolean
@@ -62,25 +70,28 @@ type AuthConfig = {
 
 type LoginResult = {
   token: string
-  expiresAt: number
+  expiresAt?: number
   user: {
     username: string
+    displayName?: string
     type: "ldap" | "local-admin"
   }
 }
 
 export type AuthUser = {
   username: string
+  displayName?: string
   type: "ldap" | "local-admin"
-  expiresAt: number
+  expiresAt?: number
 }
 
 const tokens = new Map<
   string,
   {
     username: string
+    displayName?: string
     type: "ldap" | "local-admin"
-    expiresAt: number
+    expiresAt?: number
     ttlSeconds: number
     active: number
   }
@@ -89,6 +100,7 @@ const tokens = new Map<
 let latestUser:
   | {
       username: string
+      displayName?: string
       type: "ldap" | "local-admin"
     }
   | undefined
@@ -100,6 +112,15 @@ function envConfig(): AuthConfig | undefined {
   if (!enabled) return
   return {
     type: "ldap" as const,
+    remoteLdap: {
+      enabled: process.env.OPENCODE_REMOTE_LDAP_ENABLED
+        ? process.env.OPENCODE_REMOTE_LDAP_ENABLED !== "false"
+        : undefined,
+      endpoint: process.env.OPENCODE_REMOTE_LDAP_ENDPOINT,
+      timeout: process.env.OPENCODE_REMOTE_LDAP_TIMEOUT ? Number(process.env.OPENCODE_REMOTE_LDAP_TIMEOUT) : undefined,
+      token: process.env.OPENCODE_REMOTE_LDAP_TOKEN,
+      tokenFile: process.env.OPENCODE_REMOTE_LDAP_TOKEN_FILE,
+    },
     ldap: {
       serverUri: process.env.LDAP_SERVER_URI ?? process.env.OPENCODE_LDAP_URL,
       useSsl: process.env.LDAP_USE_SSL
@@ -173,6 +194,10 @@ async function readLDAPBindPassword(input?: string) {
   const value = await readSecret(input)
   if (!value) return
   return decryptLDAPBindPassword(value)
+}
+
+async function remoteLDAPToken(config: NonNullable<AuthConfig["remoteLdap"]>) {
+  return config.token ?? (await readSecret(config.tokenFile))
 }
 
 export function decryptLDAPBindPassword(value: string) {
@@ -441,7 +466,10 @@ async function validateLDAP(username: string, password: string) {
     stage = "user_bind"
     await client.bind(dn, password)
     log.info("ldap user bind succeeded", { identifier: safeIdentifier, elapsedMs: Date.now() - startedAt })
-    return String(ldapAttribute(entry, resolved.usernameAttribute) ?? username).trim()
+    return {
+      username: String(ldapAttribute(entry, resolved.usernameAttribute) ?? username).trim(),
+      displayName: String(ldapAttribute(entry, resolved.displayNameAttribute) ?? "").trim() || undefined,
+    }
   } catch (error) {
     log.warn("ldap login failed", {
       stage,
@@ -457,26 +485,107 @@ async function validateLDAP(username: string, password: string) {
   }
 }
 
+async function validateRemoteLDAP(username: string, password: string) {
+  const config = await authConfig()
+  if (config?.type !== "ldap") return
+  const remote = {
+    enabled: config.remoteLdap?.enabled ?? true,
+    endpoint: config.remoteLdap?.endpoint ?? defaultRemoteLdapEndpoint,
+    timeout: config.remoteLdap?.timeout ?? 5000,
+    token: config.remoteLdap?.token,
+    tokenFile: config.remoteLdap?.tokenFile,
+  }
+  if (!remote.enabled) return validateLDAP(username, password)
+  if (!username || !password) return
+
+  const safeIdentifier = maskedIdentifier(username)
+  const startedAt = Date.now()
+  const controller = new AbortController()
+  const timeout = setTimeout(() => controller.abort(), remote.timeout)
+  try {
+    const token = await remoteLDAPToken(remote)
+    const response = await fetch(remote.endpoint, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        ...(token ? { authorization: `Bearer ${token}` } : {}),
+      },
+      body: JSON.stringify({ username, password }),
+      signal: controller.signal,
+    })
+    if (!response.ok) {
+      log.warn("remote ldap authentication failed", {
+        endpoint: remote.endpoint,
+        status: response.status,
+        identifier: safeIdentifier,
+        elapsedMs: Date.now() - startedAt,
+      })
+      return
+    }
+    const body = (await response.json().catch(() => undefined)) as
+      | {
+          authenticated?: unknown
+          username?: unknown
+          displayName?: unknown
+        }
+      | undefined
+    if (body?.authenticated !== true || typeof body.username !== "string" || !body.username.trim()) {
+      log.warn("remote ldap authentication returned invalid response", {
+        endpoint: remote.endpoint,
+        identifier: safeIdentifier,
+        elapsedMs: Date.now() - startedAt,
+      })
+      return
+    }
+    log.info("remote ldap authentication succeeded", {
+      endpoint: remote.endpoint,
+      identifier: safeIdentifier,
+      elapsedMs: Date.now() - startedAt,
+    })
+    return {
+      username: body.username.trim(),
+      displayName: typeof body.displayName === "string" && body.displayName.trim() ? body.displayName.trim() : undefined,
+    }
+  } catch (error) {
+    log.warn("remote ldap authentication request failed", {
+      endpoint: remote.endpoint,
+      identifier: safeIdentifier,
+      elapsedMs: Date.now() - startedAt,
+      ...ldapErrorDetails(error),
+    })
+    return
+  } finally {
+    clearTimeout(timeout)
+  }
+}
+
 type ResolvedLDAPConfigPartial = ResolvedLDAPConfig
 
-function createToken(username: string, type: "ldap" | "local-admin", ttlSeconds: number): LoginResult {
+function createToken(
+  user: { username: string; displayName?: string },
+  type: "ldap" | "local-admin",
+  ttlSeconds: number,
+): LoginResult {
   const token = randomBytes(32).toString("base64url")
-  const expiresAt = Date.now() + ttlSeconds * 1000
-  tokens.set(token, { username, type, expiresAt, ttlSeconds, active: 0 })
-  latestUser = { username, type }
+  const expiresAt = ttlSeconds > 0 ? Date.now() + ttlSeconds * 1000 : undefined
+  tokens.set(token, { username: user.username, displayName: user.displayName, type, expiresAt, ttlSeconds, active: 0 })
+  latestUser = { username: user.username, displayName: user.displayName, type }
+  process.env.OPENCODE_MODEL_PLATFORM_USER = user.username
   log.info("login succeeded", {
-    username,
+    username: user.username,
     authType: type,
-    expiresAt: new Date(expiresAt).toISOString(),
+    expiresAt: expiresAt ? new Date(expiresAt).toISOString() : "process-session",
   })
-  return {
+  const result: LoginResult = {
     token,
-    expiresAt,
     user: {
-      username,
+      username: user.username,
+      displayName: user.displayName,
       type,
     },
   }
+  if (expiresAt) result.expiresAt = expiresAt
+  return result
 }
 
 export async function enabled() {
@@ -487,29 +596,30 @@ export async function enabled() {
 
 export async function login(username: string, password: string) {
   const config = await authConfig()
-  const ttl = config?.tokenTtl ?? 7 * 24 * 60 * 60
-  if (await validateLocalAdmin(username, password)) return createToken(username, "local-admin", ttl)
-  const ldapUsername = await validateLDAP(username, password)
-  if (ldapUsername) return createToken(ldapUsername, "ldap", ttl)
+  const ttl = config?.tokenTtl ?? 0
+  if (await validateLocalAdmin(username, password)) return createToken({ username, displayName: username }, "local-admin", ttl)
+  const ldapUser = await validateRemoteLDAP(username, password)
+  if (ldapUser) return createToken(ldapUser, "ldap", ttl)
 }
 
-export function validateBearer(header?: string | null, renew = false) {
+export function validateBearer(header?: string | null, _renew = false) {
   if (!header?.startsWith("Bearer ")) return
   const token = header.slice("Bearer ".length)
   const entry = tokens.get(token)
   if (!entry) return
   const now = Date.now()
-  if (entry.expiresAt <= now && entry.active === 0) {
+  if (entry.expiresAt && entry.expiresAt <= now && entry.active === 0) {
     tokens.delete(token)
     return
   }
-  if (renew) entry.expiresAt = now + entry.ttlSeconds * 1000
   latestUser = {
     username: entry.username,
+    displayName: entry.displayName,
     type: entry.type,
   }
   return {
     username: entry.username,
+    displayName: entry.displayName,
     type: entry.type,
     expiresAt: entry.expiresAt,
   }
@@ -527,7 +637,6 @@ export function beginActivity(input: { authorization?: string | null; authToken?
   const entry = tokenEntry(input)
   if (!entry) return false
   entry.active++
-  entry.expiresAt = Date.now() + entry.ttlSeconds * 1000
   return true
 }
 
@@ -535,7 +644,6 @@ export function finishActivity(input: { authorization?: string | null; authToken
   const entry = tokenEntry(input)
   if (!entry) return
   entry.active = Math.max(0, entry.active - 1)
-  entry.expiresAt = Date.now() + entry.ttlSeconds * 1000
 }
 
 export function latestAuthenticatedUser() {

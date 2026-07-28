@@ -114,6 +114,7 @@ export const dict = {
 
   "dialog.model.select.title": "選擇模型",
   "dialog.model.search.placeholder": "搜尋模型",
+  "dialog.model.none": "暫無模型",
   "dialog.model.empty": "找不到模型",
   "dialog.model.manage": "管理模型",
   "dialog.model.manage.description": "自訂模型選擇器中顯示的模型。",
@@ -621,6 +622,7 @@ export const dict = {
   "settings.general.section.appearance": "外觀",
   "settings.general.section.notifications": "系統通知",
   "settings.general.section.updates": "更新",
+  "settings.general.section.versionUpdates": "版本與更新",
   "settings.general.section.sounds": "音效",
   "settings.general.section.feed": "資訊流",
   "settings.general.section.display": "顯示",

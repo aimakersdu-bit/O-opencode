@@ -79,14 +79,16 @@ export function resumeStreamAfterPageShow(event: PageTransitionEvent, start: () 
 function createServerSdkContextBase(server: ServerConnection.Any, scope: ServerScope) {
   const platform = usePlatform()
   const abort = new AbortController()
+  const authEnabled = ServerConnection.builtin(server)
 
   const authStorageKey = `opencode.auth:${server.http.url}`
   const storedAuthToken = () => sessionStorage.getItem(authStorageKey) ?? undefined
   const [authToken, setAuthToken] = createSignal<string | undefined>(storedAuthToken())
+  type AuthUser = { username: string; displayName?: string; type: string }
   const [auth, setAuth] = createSignal<
     | { status: "checking" }
     | { status: "required"; error?: string }
-    | { status: "authenticated"; user?: { username: string; type: string }; expiresAt?: number }
+    | { status: "authenticated"; user?: AuthUser; expiresAt?: number }
   >({ status: "checking" })
   const [sessionTtl, setSessionTtl] = createSignal(0)
   const [activeRequests, setActiveRequests] = createSignal(0)
@@ -94,6 +96,7 @@ function createServerSdkContextBase(server: ServerConnection.Any, scope: ServerS
   const workingSessions = new Set<string>()
 
   const authHeader = () => {
+    if (!authEnabled) return
     const token = authToken()
     if (!token) return
     return `Bearer ${token}`
@@ -157,10 +160,19 @@ function createServerSdkContextBase(server: ServerConnection.Any, scope: ServerS
   }) as typeof fetch
 
   const checkAuth = async (token = authToken()) => {
+    if (!authEnabled) {
+      setAuth({ status: "authenticated" })
+      return
+    }
     const headers = new Headers()
     if (token) headers.set("authorization", `Bearer ${token}`)
     const response = await rawFetch()(serverUrl("/auth/me"), { headers })
-    const body = (await response.json()) as { required: boolean; authenticated: boolean; user?: { username: string; type: string }; expiresAt?: number }
+    const body = (await response.json()) as {
+      required: boolean
+      authenticated: boolean
+      user?: AuthUser
+      expiresAt?: number
+    }
     if (!body.required || body.authenticated) {
       if (body.expiresAt) setSessionTtl(Math.max(0, body.expiresAt - Date.now()))
       setAuth({
@@ -174,6 +186,10 @@ function createServerSdkContextBase(server: ServerConnection.Any, scope: ServerS
   }
 
   const login = async (username: string, password: string) => {
+    if (!authEnabled) {
+      setAuth({ status: "authenticated" })
+      return true
+    }
     const response = await rawFetch()(serverUrl("/auth/login"), {
       method: "POST",
       headers: {
@@ -185,9 +201,10 @@ function createServerSdkContextBase(server: ServerConnection.Any, scope: ServerS
       setAuth({ status: "required", error: "用户名或密码不正确" })
       return false
     }
-    const body = (await response.json()) as { token: string; user: { username: string; type: string }; expiresAt: number }
+    const body = (await response.json()) as { token: string; user: AuthUser; expiresAt?: number }
     setAuthToken(body.token)
-    setSessionTtl(Math.max(0, body.expiresAt - Date.now()))
+    if (body.expiresAt) setSessionTtl(Math.max(0, body.expiresAt - Date.now()))
+    else setSessionTtl(0)
     sessionStorage.setItem(authStorageKey, body.token)
     setAuth({
       status: "authenticated",
@@ -198,6 +215,11 @@ function createServerSdkContextBase(server: ServerConnection.Any, scope: ServerS
   }
 
   const logout = async () => {
+    if (!authEnabled) {
+      stop()
+      setAuth({ status: "authenticated" })
+      return
+    }
     const token = authToken()
     if (token) {
       await rawFetch()(serverUrl("/auth/logout"), {
@@ -214,17 +236,20 @@ function createServerSdkContextBase(server: ServerConnection.Any, scope: ServerS
   }
 
   const renewSession = async () => {
+    if (!authEnabled) return true
     const response = await authFetch(serverUrl("/auth/renew"), { method: "POST" }).catch(() => undefined)
     if (!response?.ok) return false
-    const body = (await response.json()) as { expiresAt: number }
+    const body = (await response.json()) as { expiresAt?: number }
     const state = auth()
     if (state.status !== "authenticated") return false
-    setSessionTtl(Math.max(0, body.expiresAt - Date.now()))
+    if (body.expiresAt) setSessionTtl(Math.max(0, body.expiresAt - Date.now()))
+    else setSessionTtl(0)
     setAuth({ ...state, expiresAt: body.expiresAt })
     return true
   }
 
   createEffect(() => {
+    if (!authEnabled) return
     if (busySessions() === 0) return
     void renewSession()
     const timer = setInterval(() => void renewSession(), 30_000)
@@ -232,6 +257,7 @@ function createServerSdkContextBase(server: ServerConnection.Any, scope: ServerS
   })
 
   createEffect(() => {
+    if (!authEnabled) return
     const state = auth()
     if (state.status !== "authenticated" || !state.expiresAt) return
     if (activeRequests() > 0 || busySessions() > 0) return

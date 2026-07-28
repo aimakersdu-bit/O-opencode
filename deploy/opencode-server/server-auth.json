@@ -1,18 +1,8 @@
 {
   "type": "ldap",
-  "ldap": {
-    "serverUri": "ldap://172.19.130.3:389",
-    "useSsl": false,
-    "bindDN": "baixin_coder@qa.bx",
-    "bindPasswordFile": "/run/secrets/ldap-bind-password",
-    "userSearchBase": "OU=中信百信银行,DC=qa,DC=bx",
-    "userSearchFilter": "(&(objectCategory=person)(objectClass=user)(|(userPrincipalName={username})(mail={email})))",
-    "userIdAttribute": "mail",
-    "usernameAttribute": "cn",
-    "emailAttribute": "mail",
-    "displayNameAttribute": "displayName",
-    "userStatusAttribute": "userAccountControl",
-    "searchScope": "sub",
+  "remoteLdap": {
+    "enabled": true,
+    "endpoint": "http://codegen-up.qa.bx:8091/api/opencode/auth/ldap-login",
     "timeout": 5000
   },
   "localAdmin": {

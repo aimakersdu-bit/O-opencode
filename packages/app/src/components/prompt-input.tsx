@@ -1473,6 +1473,19 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
     return "Ask anything, / for commands, @ for context..."
   }
 
+  const hasSelectableModels = () =>
+    props.controls.model.selection
+      .list()
+      .some((item) =>
+        props.controls.model.selection.visible({ providerID: item.provider.id, modelID: item.id }),
+      )
+
+  const modelName = () => {
+    const current = props.controls.model.selection.current()
+    if (current) return current.name
+    return hasSelectableModels() ? language.t("dialog.model.select.title") : language.t("dialog.model.none")
+  }
+
   const modelControlState = createMemo<ComposerModelControlState>(() => ({
     loading: providersLoading(),
     shouldAnimate: providersShouldFadeIn(),
@@ -1481,7 +1494,7 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
     keybind: command.keybindParts("model.choose"),
     model: props.controls.model.selection,
     providerID: props.controls.model.selection.current()?.provider?.id,
-    modelName: props.controls.model.selection.current()?.name ?? language.t("dialog.model.select.title"),
+    modelName: modelName(),
     newLayoutDesigns: props.controls.newLayoutDesigns,
     style: control(),
     onClose: restoreFocus,
@@ -1981,10 +1994,7 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
                                       style={{ "will-change": "opacity", transform: "translateZ(0)" }}
                                     />
                                   </Show>
-                                  <span class="truncate">
-                                    {props.controls.model.selection.current()?.name ??
-                                      language.t("dialog.model.select.title")}
-                                  </span>
+                                  <span class="truncate">{modelName()}</span>
                                   <Icon name="chevron-down" size="small" class="shrink-0" />
                                 </Button>
                               </TooltipKeybind>
@@ -2015,10 +2025,7 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
                                     style={{ "will-change": "opacity", transform: "translateZ(0)" }}
                                   />
                                 </Show>
-                                <span class="truncate">
-                                  {props.controls.model.selection.current()?.name ??
-                                    language.t("dialog.model.select.title")}
-                                </span>
+                                <span class="truncate">{modelName()}</span>
                                 <Icon name="chevron-down" size="small" class="shrink-0" />
                               </ModelSelectorPopover>
                             </TooltipKeybind>

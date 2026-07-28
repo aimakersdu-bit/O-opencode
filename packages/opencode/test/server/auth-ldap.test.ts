@@ -41,7 +41,7 @@ describe("authentication sessions", () => {
     ServerAuth.logout(`Bearer ${login.token}`)
   })
 
-  test("extends a session for an explicit user activity", async () => {
+  test("does not extend a session for an explicit user activity", async () => {
     const login = await ServerAuth.login("opencode", "Opencode@2026")
     expect(login).toBeDefined()
     if (!login) return
@@ -52,7 +52,7 @@ describe("authentication sessions", () => {
     ).toBe(true)
     const renewed = ServerAuth.validateBearer(`Bearer ${login.token}`)
 
-    expect(renewed?.expiresAt).toBeGreaterThan(login.expiresAt)
+    expect(renewed?.expiresAt).toBe(login.expiresAt)
     ServerAuth.logout(`Bearer ${login.token}`)
   })
 })

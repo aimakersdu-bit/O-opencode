@@ -639,7 +639,7 @@ export const SettingsGeneralV2: Component<{
 
   const UpdatesSection = () => (
     <div class="settings-v2-section">
-      <h3 class="settings-v2-section-title">{language.t("settings.general.section.updates")}</h3>
+      <h3 class="settings-v2-section-title">{language.t("settings.general.section.versionUpdates")}</h3>
 
       <SettingsListV2>
         <SettingsRowV2

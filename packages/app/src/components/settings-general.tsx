@@ -653,7 +653,7 @@ export const SettingsGeneral: Component = () => {
 
   const UpdatesSection = () => (
     <div class="flex flex-col gap-1">
-      <h3 class="text-14-medium text-text-strong pb-2">{language.t("settings.general.section.updates")}</h3>
+      <h3 class="text-14-medium text-text-strong pb-2">{language.t("settings.general.section.versionUpdates")}</h3>
 
       <SettingsList>
         <SettingsRow

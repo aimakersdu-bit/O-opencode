@@ -42,6 +42,7 @@ const channel = (() => {
   if (raw === "dev" || raw === "beta" || raw === "prod") return raw
   return "dev"
 })()
+const isSandboxBuild = process.env.OPENCODE_DESKTOP_BUILD_VARIANT === "sandbox"
 
 const ptyPackages = [
   "node-pty-darwin-arm64",
@@ -97,6 +98,22 @@ const targetWatcherPackage = (() => {
   throw new Error(`Unsupported OPENCODE_DESKTOP_TARGET: ${target}`)
 })()
 
+const targetOnlyPackageExcludes = (() => {
+  const target = process.env.OPENCODE_DESKTOP_TARGET
+  if (!target) return []
+  return [
+    "!node_modules/@lydell/node-pty-darwin-x64/**/*",
+    "!node_modules/@lydell/node-pty-linux-*/**/*",
+    "!node_modules/@lydell/node-pty-win32-arm64/**/*",
+    "!node_modules/@msgpackr-extract/msgpackr-extract-darwin-x64/**/*",
+    "!node_modules/@msgpackr-extract/msgpackr-extract-linux-*/**/*",
+    "!node_modules/@msgpackr-extract/msgpackr-extract-win32-arm64/**/*",
+    "!node_modules/@parcel/watcher-darwin-x64/**/*",
+    "!node_modules/@parcel/watcher-linux-*/**/*",
+    "!node_modules/@parcel/watcher-win32-arm64/**/*",
+  ]
+})()
+
 const APP_IDS = {
   dev: "ai.opencode.desktop.dev",
   beta: "ai.opencode.desktop.beta",
@@ -105,7 +122,7 @@ const APP_IDS = {
 
 const getBase = (appId: string): Configuration => ({
   afterPack: signMacAdhoc,
-  artifactName: "opencode-desktop-${os}-${arch}.${ext}",
+  artifactName: isSandboxBuild ? "opencode-desktop-${os}-${arch}-sandbox.${ext}" : "opencode-desktop-${os}-${arch}.${ext}",
   directories: {
     output: "dist",
     buildResources: "resources",
@@ -129,6 +146,7 @@ const getBase = (appId: string): Configuration => ({
           .filter((name) => name !== targetWatcherPackage)
           .map((name) => `!node_modules/@parcel/${name}/**/*`)
       : []),
+    ...targetOnlyPackageExcludes,
   ],
   extraResources: [
     {

@@ -18,3 +18,18 @@ mybatis:
 opencode:
   code-usage:
     token: ${CODE_USAGE_SERVICE_TOKEN:}
+  auth:
+    ldap:
+      enabled: ${CODE_USAGE_LDAP_ENABLED:true}
+      server-uri: ${CODE_USAGE_LDAP_SERVER_URI:ldap://172.19.130.3:389}
+      use-ssl: ${CODE_USAGE_LDAP_USE_SSL:false}
+      bind-dn: ${CODE_USAGE_LDAP_BIND_DN:baixin_coder@oa.bx}
+      bind-password: ${CODE_USAGE_LDAP_BIND_PASSWORD:8dErNZ8@}
+      user-search-base: ${CODE_USAGE_LDAP_USER_SEARCH_BASE:OU=中信百信银行,DC=oa,DC=bx}
+      user-search-filter: ${CODE_USAGE_LDAP_USER_SEARCH_FILTER:(&(objectCategory=person)(objectClass=user)(|(userPrincipalName={username})(mail={email})))}
+      username-attribute: ${CODE_USAGE_LDAP_USERNAME_ATTRIBUTE:cn}
+      email-attribute: ${CODE_USAGE_LDAP_EMAIL_ATTRIBUTE:mail}
+      display-name-attribute: ${CODE_USAGE_LDAP_DISPLAY_NAME_ATTRIBUTE:displayName}
+      user-status-attribute: ${CODE_USAGE_LDAP_USER_STATUS_ATTRIBUTE:userAccountControl}
+      search-scope: ${CODE_USAGE_LDAP_SEARCH_SCOPE:sub}
+      timeout: ${CODE_USAGE_LDAP_TIMEOUT:5000}
