@@ -17,7 +17,7 @@ const log = {
 }
 
 const configFile = path.join(Global.Path.config, "server-auth.json")
-const defaultRemoteLdapEndpoint = "http://codegen-up.qa.bx:8091/api/opencode/auth/ldap-login"
+const defaultRemoteLdapEndpoint = "http://codegen-up.qa.bx:8092/api/opencode/auth/ldap-login"
 const defaultLocalAdmin = {
   enabled: true,
   username: "opencode",

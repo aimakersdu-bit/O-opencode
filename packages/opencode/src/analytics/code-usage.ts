@@ -20,7 +20,7 @@ const log = {
   }
 }
 const configFile = path.join(Global.Path.config, "server-analytics.json")
-const defaultEndpoint = "http://codegen-up.qa.bx:8091/api/opencode/code-usage/events"
+const defaultEndpoint = "http://codegen-up.qa.bx:8092/api/opencode/code-usage/events"
 
 type AuthUser = {
   username: string
@@ -90,7 +90,7 @@ export function endpoint(value?: string) {
   if (!value) return defaultEndpoint
   try {
     const url = new URL(value)
-    if (url.port === "8091") return value
+    if (url.port === "8092") return value
   } catch {
     return defaultEndpoint
   }
