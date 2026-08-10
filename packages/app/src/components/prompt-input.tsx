@@ -1784,20 +1784,6 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
                             )}
                             onClose={restoreFocus}
                           />
-                              >
-                                <Show when={props.controls.model.selection.current()?.provider?.id}>
-                                  <ProviderIcon
-                                    id={props.controls.model.selection.current()?.provider?.id ?? ""}
-                                    class="size-4 shrink-0 opacity-40 group-hover:opacity-100 transition-opacity duration-150"
-                                    style={{ "will-change": "opacity", transform: "translateZ(0)" }}
-                                  />
-                                </Show>
-                                <span class="truncate">{modelName()}</span>
-                                <Icon name="chevron-down" size="small" class="shrink-0" />
-                              </Button>
-                            )}
-                            onClose={restoreFocus}
-                          />
                         </TooltipKeybind>
                       </Show>
                     </div>
