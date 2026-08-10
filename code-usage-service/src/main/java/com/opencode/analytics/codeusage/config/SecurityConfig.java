@@ -27,7 +27,9 @@ public class SecurityConfig implements WebMvcConfigurer {
       @Override
       public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler)
           throws Exception {
-        if (!properties.tokenEnabled() || request.getRequestURI().equals("/health")) return true;
+        if (!properties.tokenEnabled()
+            || request.getRequestURI().equals("/health")
+            || request.getRequestURI().equals("/api/opencode/auth/ldap-login")) return true;
         if (("Bearer " + properties.getToken()).equals(request.getHeader("Authorization"))) return true;
         log.warn("unauthorized code usage request method={} uri={} remoteAddr={}",
             request.getMethod(),

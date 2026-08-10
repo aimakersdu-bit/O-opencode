@@ -17,6 +17,7 @@ import { useSync } from "@/context/sync"
 import { useTabs } from "@/context/tabs"
 import { useProviders } from "@/hooks/use-providers"
 import { pathKey } from "@/utils/path-key"
+import { usePlatform } from "@/context/platform"
 
 export function createPromptInputController(input: {
   sessionKey: Accessor<string>
@@ -25,6 +26,7 @@ export function createPromptInputController(input: {
 }) {
   const layout = useLayout()
   const local = useLocal()
+  const platform = usePlatform()
   const providers = useProviders()
   const settings = useSettings()
   const sync = useSync()
@@ -45,7 +47,7 @@ export function createPromptInputController(input: {
     },
     model: {
       selection: local.model,
-      paid: providers.paid().length > 0,
+      paid: platform.platform === "desktop" || providers.paid().length > 0,
       loading: agentsQuery.isLoading || providersQuery.isLoading || globalProvidersQuery.isLoading,
     },
     session: {

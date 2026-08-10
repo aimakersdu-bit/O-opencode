@@ -1,0 +1,43 @@
+CREATE TABLE IF NOT EXISTS opencode_code_usage_event (
+  id BIGINT PRIMARY KEY AUTO_INCREMENT,
+  event_id VARCHAR(255) NOT NULL,
+  event_type VARCHAR(50) NOT NULL DEFAULT 'applied_code',
+  username VARCHAR(255) NOT NULL,
+  auth_type VARCHAR(50) NOT NULL,
+  source VARCHAR(50),
+  client VARCHAR(50),
+  session_id VARCHAR(255) NOT NULL,
+  message_id VARCHAR(255) NOT NULL,
+  part_id VARCHAR(255),
+  patch_hash VARCHAR(255),
+  project_id VARCHAR(255),
+  directory TEXT,
+  provider VARCHAR(255),
+  model VARCHAR(255),
+  files_count INT NOT NULL DEFAULT 0,
+  additions INT NOT NULL DEFAULT 0,
+  deletions INT NOT NULL DEFAULT 0,
+  generated_lines INT NOT NULL DEFAULT 0,
+  created_at DATETIME(3) NOT NULL,
+  received_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  UNIQUE KEY uk_code_usage_event_id (event_id),
+  KEY idx_code_usage_event_username_created (username, created_at),
+  KEY idx_code_usage_event_created (created_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS opencode_code_usage_file (
+  id BIGINT PRIMARY KEY AUTO_INCREMENT,
+  event_id VARCHAR(255) NOT NULL,
+  username VARCHAR(255) NOT NULL,
+  session_id VARCHAR(255) NOT NULL,
+  message_id VARCHAR(255) NOT NULL,
+  file_path TEXT NOT NULL,
+  file_ext VARCHAR(50),
+  status VARCHAR(50),
+  additions INT NOT NULL DEFAULT 0,
+  deletions INT NOT NULL DEFAULT 0,
+  generated_lines INT NOT NULL DEFAULT 0,
+  created_at DATETIME(3) NOT NULL,
+  KEY idx_code_usage_file_event_id (event_id),
+  KEY idx_code_usage_file_username_created (username, created_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

@@ -1,4 +1,5 @@
 import { Catalog } from "@opencode-ai/core/catalog"
+import { Flag } from "@opencode-ai/core/flag/flag"
 import { Effect } from "effect"
 import { HttpApiBuilder } from "effect/unstable/httpapi"
 import { Api } from "../api"
@@ -12,6 +13,11 @@ export const ProviderHandler = HttpApiBuilder.group(Api, "server.provider", (han
         "provider.list",
         Effect.fn(function* () {
           const catalog = yield* Catalog.Service
+          if (Flag.OPENCODE_CLIENT === "desktop") {
+            yield* catalog.reload().pipe(
+              Effect.catch((error) => Effect.logWarning("failed to refresh catalog before provider list", { error })),
+            )
+          }
           return yield* response(catalog.provider.available())
         }),
       )

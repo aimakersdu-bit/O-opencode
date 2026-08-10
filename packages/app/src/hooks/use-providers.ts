@@ -1,11 +1,15 @@
 import { useServerSync } from "@/context/server-sync"
+import { usePlatform } from "@/context/platform"
 import { decode64 } from "@/utils/base64"
 import { useParams } from "@solidjs/router"
 import { Iterable, pipe } from "effect"
 import type { Accessor } from "solid-js"
-import { selectProviderCatalog } from "./provider-catalog"
+import { selectProviderCatalog, withGlobalModelPlatform } from "./provider-catalog"
+import type { NormalizedProviderListResponse } from "@opencode-ai/session-ui/context"
+import type { Provider } from "@opencode-ai/sdk/v2"
 
 export const popularProviders = [
+  "opencode-model-platform",
   "opencode",
   "opencode-go",
   "anthropic",
@@ -19,23 +23,32 @@ const popularProviderSet = new Set(popularProviders)
 
 export function useProviders(directory?: Accessor<string | undefined>) {
   const serverSync = useServerSync()
+  const platform = usePlatform()
   const params = useParams()
   const dir = () => (directory ? directory() : decode64(params.dir))
   const providers = () => {
     const value = dir()
     const projectStore = value ? serverSync().child(value)[0] : undefined
-    if (directory)
-      return selectProviderCatalog({
+    if (directory) {
+      const selected = selectProviderCatalog({
         explicit: true,
         directory: value,
         catalog: projectStore && { ready: projectStore.provider_ready, providers: projectStore.provider },
       })
-    return selectProviderCatalog({
-      explicit: false,
-      directory: value,
-      catalog: projectStore && { ready: projectStore.provider_ready, providers: projectStore.provider },
-      global: serverSync().data.provider,
-    })
+      return visibleProviderCatalog(withGlobalModelPlatform(selected, serverSync().data.provider), platform.platform)
+    }
+    return visibleProviderCatalog(
+      withGlobalModelPlatform(
+        selectProviderCatalog({
+          explicit: false,
+          directory: value,
+          catalog: projectStore && { ready: projectStore.provider_ready, providers: projectStore.provider },
+          global: serverSync().data.provider,
+        }),
+        serverSync().data.provider,
+      ),
+      platform.platform,
+    )
   }
   return {
     all: () => providers().all,
@@ -68,4 +81,18 @@ export function useProviders(directory?: Accessor<string | undefined>) {
       ]
     },
   }
+}
+
+function visibleProviderCatalog(
+  catalog: NormalizedProviderListResponse,
+  platform: string,
+): NormalizedProviderListResponse {
+  if (platform !== "desktop") return catalog
+  const provider = catalog.all.get("opencode-model-platform")
+  if (!provider) return { all: new Map<string, Provider>(), connected: [], default: {} }
+  return {
+    all: new Map([[provider.id, provider]]),
+    connected: catalog.connected.includes(provider.id) ? [provider.id] : [],
+    default: catalog.default[provider.id] ? { [provider.id]: catalog.default[provider.id] } : {},
+  } satisfies NormalizedProviderListResponse
 }

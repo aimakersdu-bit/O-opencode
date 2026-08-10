@@ -1,0 +1,9 @@
+{
+  "name": "opencode-model-platform-mock",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "bun src/server.ts",
+    "start": "bun src/server.ts"
+  }
+}

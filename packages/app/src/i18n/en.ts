@@ -113,6 +113,7 @@ export const dict = {
 
   "dialog.model.select.title": "Select model",
   "dialog.model.search.placeholder": "Search models",
+  "dialog.model.none": "No models available",
   "dialog.model.empty": "No model results",
   "dialog.model.manage": "Manage models",
   "dialog.model.manage.description": "Customize which models appear in the model selector.",
@@ -833,6 +834,7 @@ export const dict = {
   "settings.general.section.advanced": "Advanced",
   "settings.general.section.notifications": "System notifications",
   "settings.general.section.updates": "Updates",
+  "settings.general.section.versionUpdates": "Version & updates",
   "settings.general.section.sounds": "Sound effects",
   "settings.general.section.feed": "Feed",
   "settings.general.section.display": "Display",

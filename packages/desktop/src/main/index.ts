@@ -53,12 +53,29 @@ const APP_IDS: Record<string, string> = {
   prod: "ai.opencode.desktop",
 }
 const TEST_ONBOARDING = process.env.OPENCODE_TEST_ONBOARDING === "1"
+const WINDOWS_SANDBOX_BUILD = import.meta.env.OPENCODE_DESKTOP_BUILD_VARIANT === "sandbox"
 const jsCallStackFeature = "DocumentPolicyIncludeJSCallStacksInCrashReports"
 
 let logger: ReturnType<typeof initLogging>
 let server: SidecarListener | null = null
 
 const pendingDeepLinks: string[] = []
+
+function configureWindowsGpuForSandbox() {
+  if (process.platform !== "win32") return
+  if (!app.isPackaged) return
+  if (!WINDOWS_SANDBOX_BUILD) return
+
+  app.disableHardwareAcceleration()
+  app.commandLine.appendSwitch("disable-gpu")
+  app.commandLine.appendSwitch("disable-gpu-compositing")
+  app.commandLine.appendSwitch("disable-software-rasterizer")
+  app.commandLine.appendSwitch("disable-gpu-sandbox")
+  app.commandLine.appendSwitch("no-sandbox")
+  app.commandLine.appendSwitch("disable-accelerated-2d-canvas")
+  app.commandLine.appendSwitch("disable-accelerated-video-decode")
+  app.commandLine.appendSwitch("disable-features", "UseSkiaRenderer,Vulkan,CanvasOopRasterization,UseDCompBackdrop")
+}
 
 function useEnvProxy() {
   try {
@@ -385,6 +402,7 @@ const main = Effect.gen(function* () {
   }
 })
 
+configureWindowsGpuForSandbox()
 Effect.runFork(main)
 
 function setupDesktopDataEnv() {
@@ -409,9 +427,9 @@ function prepareServerEnv(password: string) {
     OPENCODE_LOCAL_ADMIN_PASSWORD_KEY: "IUlrGzHyuVJzFYEVbaxibsmtZtDLGmwfvOqku5K9ZrU=",
     LDAP_SERVER_URI: "ldap://localhost:1389",
     LDAP_USE_SSL: "false",
-    LDAP_BIND_DN: "baixin_coder@qa.bx",
+    LDAP_BIND_DN: "baixin_coder@oa.bx",
     LDAP_BIND_PASSWORD: "admin123",
-    LDAP_USER_SEARCH_BASE: "dc=example,dc=com",
+    LDAP_USER_SEARCH_BASE: "OU=中信百信银行,DC=oa,DC=bx",
     LDAP_USER_SEARCH_FILTER: "(|(uid={username})(cn={username})(mail={email}))",
     LDAP_USER_ID_ATTRIBUTE: "entryUUID",
     LDAP_USERNAME_ATTRIBUTE: "uid",

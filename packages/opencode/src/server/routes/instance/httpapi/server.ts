@@ -203,7 +203,7 @@ const authRoutes = HttpRouter.use((router) =>
         return HttpServerResponse.jsonUnsafe({
           required: true,
           authenticated: true,
-          user: { username: auth.username, type: auth.type },
+          user: { username: auth.username, displayName: auth.displayName, type: auth.type },
           expiresAt: auth.expiresAt,
         })
       }),
@@ -222,7 +222,7 @@ const authRoutes = HttpRouter.use((router) =>
       }),
     )
     yield* router.add("POST", "/auth/renew", (request) => {
-      const auth = ServerAuth.validateBearer(request.headers.authorization, true)
+      const auth = ServerAuth.validateBearer(request.headers.authorization)
       if (!auth) return Effect.succeed(HttpServerResponse.jsonUnsafe({ message: "Unauthorized" }, { status: 401 }))
       return Effect.succeed(HttpServerResponse.jsonUnsafe({ expiresAt: auth.expiresAt }))
     })

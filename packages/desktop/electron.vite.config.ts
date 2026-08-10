@@ -38,6 +38,9 @@ export default defineConfig({
   main: {
     define: {
       "import.meta.env.OPENCODE_CHANNEL": JSON.stringify(channel),
+      "import.meta.env.OPENCODE_DESKTOP_BUILD_VARIANT": JSON.stringify(
+        process.env.OPENCODE_DESKTOP_BUILD_VARIANT ?? "default",
+      ),
     },
     build: {
       rollupOptions: {

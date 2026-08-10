@@ -14,6 +14,7 @@ export const AuthRoutes = lazy(() =>
         authenticated: true,
         user: {
           username: auth.username,
+          displayName: auth.displayName,
           type: auth.type,
         },
         expiresAt: auth.expiresAt,
@@ -29,7 +30,7 @@ export const AuthRoutes = lazy(() =>
       return c.json(result)
     })
     .post("/renew", (c) => {
-      const auth = ServerAuth.validateBearer(c.req.header("authorization"), true)
+      const auth = ServerAuth.validateBearer(c.req.header("authorization"))
       if (!auth) return c.json({ message: "Unauthorized" }, 401)
       return c.json({ expiresAt: auth.expiresAt })
     })

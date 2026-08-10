@@ -17,9 +17,15 @@ type Store = {
 }
 
 const RECENT_LIMIT = 5
+const MODEL_PLATFORM_PROVIDER_ID = "opencode-model-platform"
+const HIDDEN_MODEL_PROVIDER_IDS = new Set(["opencode", "zen", "zenmux"])
 
 function modelKey(model: ModelKey) {
   return `${model.providerID}:${model.modelID}`
+}
+
+export function isHiddenModelProvider(providerID: string) {
+  return HIDDEN_MODEL_PROVIDER_IDS.has(providerID)
 }
 
 export const { use: useModels, provider: ModelsProvider } = createSimpleContext({
@@ -94,11 +100,13 @@ export const { use: useModels, provider: ModelsProvider } = createSimpleContext(
     })
 
     const list = createMemo(() =>
-      available().map((m) => ({
-        ...m,
-        name: m.name.replace("(latest)", "").trim(),
-        latest: m.name.includes("(latest)"),
-      })),
+      available()
+        .filter((m) => !isHiddenModelProvider(m.provider.id))
+        .map((m) => ({
+          ...m,
+          name: m.name.replace("(latest)", "").trim(),
+          latest: m.name.includes("(latest)"),
+        })),
     )
 
     const find = (key: ModelKey) => list().find((m) => m.id === key.modelID && m.provider.id === key.providerID)
@@ -117,6 +125,7 @@ export const { use: useModels, provider: ModelsProvider } = createSimpleContext(
       const state = visibility().get(key)
       if (state === "hide") return false
       if (state === "show") return true
+      if (model.providerID === MODEL_PLATFORM_PROVIDER_ID) return true
       if (latestSet().has(key)) return true
       const date = release().get(key)
       if (!date?.isValid) return true

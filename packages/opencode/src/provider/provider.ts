@@ -31,6 +31,7 @@ import { ModelV2 } from "@opencode-ai/core/model"
 import { ModelStatus } from "./model-status"
 import { RuntimeFlags } from "@/effect/runtime-flags"
 import { ProviderError } from "./error"
+import { ModelPlatform } from "@/model-platform"
 
 const OPENAI_HEADER_TIMEOUT_DEFAULT = 10_000
 
@@ -1634,7 +1635,32 @@ const layer = Layer.effect(
       }),
     )
 
-    const list = Effect.fn("Provider.list")(() => InstanceState.use(state, (s) => s.providers))
+    const refreshModelPlatform = Effect.fn("Provider.refreshModelPlatform")(function* () {
+      const next = yield* Effect.tryPromise(() => ModelPlatform.provider()).pipe(
+        Effect.catch((error) =>
+          Effect.gen(function* () {
+            yield* Effect.logError("failed to refresh model platform provider", { error })
+            return ModelPlatform.cached()
+          }),
+        ),
+      )
+      const s = yield* InstanceState.get(state)
+      if (!next) {
+        delete s.providers[ModelPlatform.providerID]
+        delete s.catalog[ModelPlatform.providerID]
+        return
+      }
+      s.providers[ModelPlatform.providerID] = next
+      s.catalog[ModelPlatform.providerID] = next
+      for (const key of s.models.keys()) {
+        if (key.startsWith(`${ModelPlatform.providerID}/`)) s.models.delete(key)
+      }
+    })
+
+    const list = Effect.fn("Provider.list")(function* () {
+      yield* refreshModelPlatform()
+      return yield* InstanceState.use(state, (s) => s.providers)
+    })
 
     async function resolveSDK(model: Model, s: State, envs: Record<string, string | undefined>) {
       try {
@@ -1775,6 +1801,7 @@ const layer = Layer.effect(
     )
 
     const getModel = Effect.fn("Provider.getModel")(function* (providerID: ProviderV2.ID, modelID: ModelV2.ID) {
+      if (providerID === ModelPlatform.providerID) yield* refreshModelPlatform()
       const s = yield* InstanceState.get(state)
       const provider = s.providers[providerID]
       if (!provider) {
@@ -1799,6 +1826,7 @@ const layer = Layer.effect(
     })
 
     const getLanguage = Effect.fn("Provider.getLanguage")(function* (model: Model) {
+      if (model.providerID === ModelPlatform.providerID) yield* refreshModelPlatform()
       const s = yield* InstanceState.get(state)
       const envs = yield* env.all()
       const key = `${model.providerID}/${model.id}`

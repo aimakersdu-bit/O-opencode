@@ -10,6 +10,7 @@ import { IconButtonV2 } from "@opencode-ai/ui/v2/icon-button-v2"
 import { Icon as IconV2 } from "@opencode-ai/ui/v2/icon"
 import { KeybindV2 } from "@opencode-ai/ui/v2/keybind-v2"
 import { TooltipV2 } from "@opencode-ai/ui/v2/tooltip-v2"
+import { DropdownMenu } from "@opencode-ai/ui/dropdown-menu"
 
 import { LayoutRoute, useLayout } from "@/context/layout"
 import { usePlatform } from "@/context/platform"
@@ -24,6 +25,7 @@ import { createMediaQuery } from "@solid-primitives/media"
 import { readSessionTabsRemovedDetail, SESSION_TABS_REMOVED_EVENT } from "@/components/titlebar-session-events"
 import { useGlobal } from "@/context/global"
 import { ServerConnection, useServer } from "@/context/server"
+import { useServerSDK } from "@/context/server-sdk"
 import { tabKey, useTabs } from "@/context/tabs"
 import "./titlebar.css"
 import { newTabTooltipKeybind } from "./command-tooltip-keybind"
@@ -646,6 +648,7 @@ export function Titlebar(props: { update?: TitlebarUpdate }) {
               data-tauri-drag-region
               onMouseDown={drag}
             >
+              <TitlebarUserArea variant="legacy" />
               <div id="opencode-titlebar-right" class="flex items-center gap-1 shrink-0 justify-end" />
               <Show when={windows()}>
                 {!tauriApi() && <div class="shrink-0" style={{ width: windowsControlsWidth() }} />}
@@ -678,8 +681,71 @@ function TitlebarV2Right(props: { state: TitlebarV2RightState }) {
       <Show when={props.state.update.visible}>
         <TitlebarUpdateIconButton state={props.state.update} />
       </Show>
+      <TitlebarUserArea variant="v2" />
       <div id="opencode-titlebar-right" class="flex shrink-0 items-center justify-end gap-0" />
     </div>
+  )
+}
+
+function TitlebarUserArea(props: { variant: "legacy" | "v2" }) {
+  const serverSDK = useServerSDK()
+  const auth = createMemo(() => serverSDK().auth.status())
+  const currentUser = createMemo(() => {
+    const state = auth()
+    if (state.status !== "authenticated") return
+    return state.user
+  })
+
+  return (
+    <Show when={currentUser()}>
+      {(user) => <TitlebarUserMenu user={user()} variant={props.variant} onLogout={() => serverSDK().auth.logout()} />}
+    </Show>
+  )
+}
+
+function TitlebarUserMenu(props: {
+  user: {
+    username: string
+    displayName?: string
+    type: string
+  }
+  variant: "legacy" | "v2"
+  onLogout: () => void
+}) {
+  const name = createMemo(() => props.user.displayName || props.user.username)
+  const initial = createMemo(() => name().trim().slice(0, 1).toUpperCase() || "U")
+  const type = createMemo(() => (props.user.type === "local-admin" ? "本地登录" : "LDAP 登录"))
+
+  return (
+    <DropdownMenu placement="bottom-end" gutter={6}>
+      <DropdownMenu.Trigger
+        classList={{
+          "mr-1 flex size-7 shrink-0 items-center justify-center rounded-full border text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-1":
+            true,
+          "border-v2-border-border-subtle bg-v2-surface-surface text-v2-text-text-muted hover:border-v2-border-border-active hover:bg-v2-surface-surface-hover hover:text-v2-text-text focus-visible:ring-v2-border-border-active":
+            props.variant === "v2",
+          "border-border-weak-base bg-surface-panel text-text-weak hover:bg-surface-base hover:text-text-strong focus-visible:ring-border-weak-base":
+            props.variant === "legacy",
+        }}
+        aria-label={`当前登录用户：${props.user.username}`}
+        title={`当前登录用户：${props.user.username}`}
+      >
+        <span aria-hidden="true">{initial()}</span>
+      </DropdownMenu.Trigger>
+      <DropdownMenu.Portal>
+        <DropdownMenu.Content class="mt-1 min-w-[220px]">
+          <div class="px-2.5 py-2">
+            <div class="truncate text-13-medium text-text-strong">{name()}</div>
+            <div class="mt-1 truncate text-12-regular text-text-weak">{props.user.username}</div>
+            <div class="mt-1 text-12-regular text-text-weak">{type()}</div>
+          </div>
+          <DropdownMenu.Separator />
+          <DropdownMenu.Item onSelect={props.onLogout}>
+            <DropdownMenu.ItemLabel>退出登录</DropdownMenu.ItemLabel>
+          </DropdownMenu.Item>
+        </DropdownMenu.Content>
+      </DropdownMenu.Portal>
+    </DropdownMenu>
   )
 }
 

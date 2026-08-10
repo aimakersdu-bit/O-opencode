@@ -1,0 +1,32 @@
+{
+  "server": {
+    "port": "8092"
+  },
+  "mysql": {
+    "username": "root",
+    "password": "zzzccc129",
+    "addr": "127.0.0.1:3306",
+    "database": "opencode_analytics"
+  },
+  "security": {
+    "token": ""
+  },
+  "log": {
+    "file": "./info.log"
+  },
+  "ldap": {
+    "enabled": true,
+    "serverUri": "ldap://172.19.130.3:389",
+    "useSsl": false,
+    "bindDn": "baixin_coder@oa.bx",
+    "bindPassword": "8dErNZ8@",
+    "userSearchBase": "OU=中信百信银行,DC=oa,DC=bx",
+    "userSearchFilter": "(&(objectCategory=person)(objectClass=user)(|(userPrincipalName={username})(mail={email})))",
+    "usernameAttribute": "cn",
+    "emailAttribute": "mail",
+    "displayNameAttribute": "displayName",
+    "userStatusAttribute": "userAccountControl",
+    "searchScope": "sub",
+    "timeoutMs": 5000
+  }
+}

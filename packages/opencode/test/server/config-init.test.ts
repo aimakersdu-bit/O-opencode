@@ -3,7 +3,6 @@ import fs from "fs/promises"
 import path from "path"
 import os from "os"
 import { ServerConfigInit } from "../../src/server/config-init"
-import { ServerAuth } from "../../src/server/auth"
 
 const dirs: string[] = []
 
@@ -24,39 +23,65 @@ describe("server config initialization", () => {
     const auth = await Bun.file(result.files.auth).json()
     const analytics = await Bun.file(result.files.analytics).json()
 
-    expect(result.created).toEqual({ auth: true, analytics: true, secret: true })
-    expect(auth.ldap.serverUri).toBe("ldap://172.19.130.3:389")
-    expect(auth.ldap.bindDN).toBe("baixin_coder@qa.bx")
-    expect(auth.ldap.bindPasswordFile).toBe(result.files.secret)
-    expect(auth.ldap.userSearchBase).toBe("OU=中信百信银行,DC=qa,DC=bx")
-    expect(auth.ldap.userSearchFilter).toBe(
-      "(&(objectCategory=person)(objectClass=user)(|(userPrincipalName={username})(mail={email})))",
-    )
-    expect(auth.ldap.userIdAttribute).toBe("mail")
-    expect(auth.ldap.usernameAttribute).toBe("cn")
-    expect(auth.ldap.emailAttribute).toBe("mail")
-    expect(auth.ldap.displayNameAttribute).toBe("displayName")
-    expect(auth.ldap.userStatusAttribute).toBe("userAccountControl")
+    expect(result.created).toEqual({ auth: true, analytics: true })
+    expect(auth.remoteLdap).toEqual({
+      enabled: true,
+      endpoint: "http://codegen-up.qa.bx:8091/api/opencode/auth/ldap-login",
+      timeout: 5000,
+    })
+    expect(auth.ldap).toBeUndefined()
     expect(auth.localAdmin).toEqual({ enabled: true, username: "opencode" })
+    expect(auth.tokenTtl).toBe(0)
     expect(analytics.codeUsage.endpoint).toBe("http://codegen-up.qa.bx:8091/api/opencode/code-usage/events")
-    const secret = (await Bun.file(result.files.secret).text()).trimEnd()
-    expect(secret).toStartWith("aes-256-gcm:")
-    expect(ServerAuth.decryptLDAPBindPassword(secret)).toBe("8dErNZ8@")
   })
 
-  test("does not overwrite existing files", async () => {
+  test("migrates existing files without replacing user configuration", async () => {
     const dir = await temp()
-    await fs.mkdir(path.join(dir, "secrets"), { recursive: true })
-    await Bun.write(path.join(dir, "server-auth.json"), '{"custom":"auth"}')
-    await Bun.write(path.join(dir, "server-analytics.json"), '{"custom":"analytics"}')
-    await Bun.write(path.join(dir, "secrets", "ldap-bind-password"), "custom")
+    await Bun.write(
+      path.join(dir, "server-auth.json"),
+      JSON.stringify({
+        custom: "auth",
+        ldap: { serverUri: "ldap://ldap.example.com:389", bindDN: "cn=admin,dc=example,dc=com" },
+        localAdmin: { username: "admin", passwordEncrypted: "encrypted-password", passwordKey: "encryption-key" },
+      }),
+    )
+    await Bun.write(
+      path.join(dir, "server-analytics.json"),
+      JSON.stringify({
+        custom: "analytics",
+        codeUsage: { endpoint: "http://analytics.example.com:8091/events", token: "user-token" },
+      }),
+    )
 
     const result = await ServerConfigInit.initialize(dir)
+    const auth = await Bun.file(result.files.auth).json()
+    const analytics = await Bun.file(result.files.analytics).json()
 
-    expect(result.created).toEqual({ auth: false, analytics: false, secret: false })
-    expect(await Bun.file(result.files.auth).text()).toBe('{"custom":"auth"}')
-    expect(await Bun.file(result.files.analytics).text()).toBe('{"custom":"analytics"}')
-    expect(await Bun.file(result.files.secret).text()).toBe("custom")
+    expect(result.created).toEqual({ auth: false, analytics: false })
+    expect(result.migratedAuth).toBe(true)
+    expect(result.migratedAnalytics).toBe(true)
+    expect(auth).toMatchObject({
+      configVersion: 2,
+      custom: "auth",
+      ldap: { serverUri: "ldap://ldap.example.com:389", bindDN: "cn=admin,dc=example,dc=com" },
+      remoteLdap: {
+        enabled: true,
+        endpoint: "http://codegen-up.qa.bx:8091/api/opencode/auth/ldap-login",
+        timeout: 5000,
+      },
+      localAdmin: { username: "admin", passwordEncrypted: "encrypted-password", passwordKey: "encryption-key" },
+    })
+    expect(analytics).toMatchObject({
+      configVersion: 2,
+      custom: "analytics",
+      codeUsage: { endpoint: "http://analytics.example.com:8091/events", token: "user-token" },
+      modelPlatform: {
+        enabled: false,
+        baseUrl: "http://127.0.0.1:8092",
+        groupName: "opencode",
+        platform: "opencode",
+      },
+    })
   })
 
   test("restricts configuration permissions on posix", async () => {
@@ -66,18 +91,6 @@ describe("server config initialization", () => {
     expect((await fs.stat(result.configDir)).mode & 0o777).toBe(0o700)
     expect((await fs.stat(result.files.auth)).mode & 0o777).toBe(0o600)
     expect((await fs.stat(result.files.analytics)).mode & 0o777).toBe(0o600)
-    expect((await fs.stat(result.files.secret)).mode & 0o777).toBe(0o600)
-  })
-
-  test("migrates the generated plaintext password", async () => {
-    const dir = await temp()
-    await fs.mkdir(path.join(dir, "secrets"), { recursive: true })
-    await Bun.write(path.join(dir, "secrets", "ldap-bind-password"), "admin123\n")
-
-    const result = await ServerConfigInit.initialize(dir)
-
-    expect(result.migratedSecret).toBe(true)
-    expect(await Bun.file(result.files.secret).text()).toStartWith("aes-256-gcm:")
   })
 
   test("migrates legacy generated authentication defaults", async () => {
@@ -97,6 +110,11 @@ describe("server config initialization", () => {
 
     expect(result.migratedAuth).toBe(true)
     expect(auth.ldap.serverUri).toBe("ldap://172.19.130.3:389")
-    expect(auth.tokenTtl).toBe(43200)
+    expect(auth.tokenTtl).toBe(0)
+    expect(auth.remoteLdap).toEqual({
+      enabled: true,
+      endpoint: "http://codegen-up.qa.bx:8091/api/opencode/auth/ldap-login",
+      timeout: 5000,
+    })
   })
 })

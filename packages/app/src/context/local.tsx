@@ -11,6 +11,7 @@ import { useSDK } from "./sdk"
 import { useSync } from "./sync"
 import { useServerSDK } from "./server-sdk"
 import { ScopedKey, type ServerScope } from "@/utils/server-scope"
+import { usePlatform } from "./platform"
 
 export type ModelKey = { providerID: string; modelID: string; variant?: string }
 
@@ -60,6 +61,7 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
     const sdk = useSDK()
     const sync = useSync()
     const serverSDK = useServerSDK()
+    const platform = usePlatform()
     const providers = useProviders(() => sdk().directory)
     const models = useModels()
 
@@ -87,15 +89,16 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
         model?: ModelKey | null
         variant?: string | null
       }
+      modelCleared?: boolean
     }>({
       current: list()[0]?.name,
       draft: undefined,
       last: undefined,
+      modelCleared: false,
     })
 
     const validModel = (model: ModelKey) => {
-      const provider = providers.all().get(model.providerID)
-      return !!provider?.models[model.modelID] && connected().has(model.providerID)
+      return connected().has(model.providerID) && !!models.find(model)
     }
 
     const firstModel = (...items: Array<() => ModelKey | undefined>) => {
@@ -229,6 +232,7 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
     }
 
     const current = () => {
+      if (platform.platform === "desktop" && store.modelCleared) return
       const item = firstModel(
         () => scope()?.model,
         () => agent.current()?.model,
@@ -273,6 +277,27 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
       setStore("draft", state)
     }
 
+    createEffect(() => {
+      if (platform.platform !== "desktop") return
+      if (store.modelCleared) return
+      const item = scope()?.model
+      if (!item) return
+      if (models.visible(item)) return
+      batch(() => {
+        setStore("modelCleared", true)
+        write({ model: undefined, variant: null })
+      })
+    })
+
+    createEffect(() => {
+      if (platform.platform === "desktop" && store.modelCleared) return
+      if (scope()?.model) return
+      const item = fallback()
+      if (!item) return
+      write({ model: item })
+      models.setVisibility(item, true)
+    })
+
     const recent = createMemo(() => models.recent.list().map(models.find).filter(Boolean))
 
     const model = {
@@ -299,6 +324,7 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
       set(item: ModelKey | undefined, options?: { recent?: boolean }) {
         startTransition(() =>
           batch(() => {
+            setStore("modelCleared", false)
             setStore("last", {
               type: "model",
               agent: agent.current()?.name,
@@ -317,7 +343,15 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
         return models.visible(item)
       },
       setVisibility(item: ModelKey, visible: boolean) {
+        const current = model.current()
+        const isCurrent = current?.provider.id === item.providerID && current.id === item.modelID
         models.setVisibility(item, visible)
+        if (platform.platform !== "desktop") return
+        if (visible || !isCurrent) return
+        batch(() => {
+          setStore("modelCleared", true)
+          write({ model: undefined, variant: null })
+        })
       },
       variant: {
         configured,
