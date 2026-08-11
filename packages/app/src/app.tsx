@@ -469,10 +469,7 @@ function ConnectionGate(props: ParentProps<{ disableHealthCheck?: boolean; start
     })
     return true
   })
-  const startupChecking = createMemo(
-    () => startupHealthCheck.latest === true && ["unresolved", "pending"].includes(startup.state),
-  )
-  const loading = createMemo(() => checking() || startupChecking())
+  const loading = createMemo(() => checking())
 
   return (
     <>

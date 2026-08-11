@@ -428,6 +428,7 @@ function DesktopRoot(props: { windowState: DesktopWindowState }) {
               defaultServer={key}
               servers={servers()}
               router={router}
+              disableHealthCheck
               startup={onboarding.promise}
               serverScoped={
                 <DesktopFirstLaunchOnboarding

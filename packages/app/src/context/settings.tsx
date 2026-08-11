@@ -432,6 +432,9 @@ export const { use: useSettings, provider: SettingsProvider } = createSimpleCont
         setNewLayoutDesigns(value: boolean) {
           const next = oldInterfaceRetired() ? true : value
           if (newLayoutDesigns() === next) return
+          if (typeof window !== "undefined" && !next && window.location.pathname.startsWith("/server/")) {
+            window.history.replaceState(window.history.state, "", "/")
+          }
           setStore("general", "newLayoutDesigns", next)
           if (typeof window !== "undefined") setTimeout(() => window.location.reload())
         },
