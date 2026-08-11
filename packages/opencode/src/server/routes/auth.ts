@@ -21,7 +21,7 @@ export const AuthRoutes = lazy(() =>
           displayName: auth.displayName,
           type: auth.type,
         },
-        expiresAt: auth.expiresAt,
+        expiresAt: "expiresAt" in auth ? auth.expiresAt : undefined,
       })
     })
     .post("/login", async (c) => {
