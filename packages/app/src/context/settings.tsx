@@ -260,7 +260,12 @@ export const { use: useSettings, provider: SettingsProvider } = createSimpleCont
     const layoutTransition = createMemo(() =>
       layoutTransitionState(!!sunset, layoutTransitionEligible(), oldInterfaceRetired(), newInterfaceNoticeDismissed()),
     )
+    // Frozen during layout toggle to prevent the keyed <Show> in AppInterface
+    // from destroying the Router before reload completes.
+    const [layoutTransitioning, setLayoutTransitioning] = createSignal<boolean | undefined>(undefined)
     const newLayoutDesigns = createMemo(() => {
+      const frozen = layoutTransitioning()
+      if (frozen !== undefined) return frozen
       if (layoutUpgrade()) return true
       if (!ready() && !oldInterfaceRetired()) return legacyNewLayoutDesignsDefault
       if (!layoutTransitionClassified()) {
@@ -432,11 +437,36 @@ export const { use: useSettings, provider: SettingsProvider } = createSimpleCont
         setNewLayoutDesigns(value: boolean) {
           const next = oldInterfaceRetired() ? true : value
           if (newLayoutDesigns() === next) return
-          if (typeof window !== "undefined" && !next && window.location.pathname.startsWith("/server/")) {
-            window.history.replaceState(window.history.state, "", "/")
+          if (typeof window === "undefined") {
+            setStore("general", "newLayoutDesigns", next)
+            return
+          }
+          // Freeze the current layout value so the keyed <Show> in AppInterface
+          // doesn't destroy the Router while we persist and reload.
+          setLayoutTransitioning(newLayoutDesigns())
+          const rootPath = window.location.pathname.startsWith("/index.html") ? "/index.html" : "/"
+          if (!next && window.location.pathname.startsWith("/server/")) {
+            window.history.replaceState(window.history.state, "", rootPath)
+          }
+          if (next && !window.location.pathname.startsWith("/server/") && window.location.pathname !== rootPath) {
+            window.history.replaceState(window.history.state, "", rootPath)
+          }
+          if (typeof localStorage === "object" && localStorage !== null) {
+            try {
+              const keysToReset: string[] = []
+              for (let i = 0; i < localStorage.length; i++) {
+                const key = localStorage.key(i)
+                if (key?.includes("last-active-url")) {
+                  keysToReset.push(key)
+                }
+              }
+              for (const key of keysToReset) {
+                localStorage.setItem(key, "/")
+              }
+            } catch {}
           }
           setStore("general", "newLayoutDesigns", next)
-          if (typeof window !== "undefined") setTimeout(() => window.location.reload())
+          window.location.reload()
         },
         layoutTransitionClassified,
         setOldLayoutEligible(eligible: boolean) {

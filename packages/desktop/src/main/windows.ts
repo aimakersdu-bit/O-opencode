@@ -298,7 +298,9 @@ export function registerRendererProtocol() {
       return new Response("Not found", { status: 404 })
     }
 
-    const file = resolve(rendererRoot, `.${decodeURIComponent(url.pathname)}`)
+    const decodedPath = decodeURIComponent(url.pathname)
+    const targetPath = decodedPath === "/" || decodedPath === "" ? "/index.html" : decodedPath
+    let file = resolve(rendererRoot, `.${targetPath}`)
     const rel = relative(rendererRoot, file)
     if (rel.startsWith("..") || isAbsolute(rel)) {
       writeLog("protocol", "rejected path", { url: request.url, file }, "warn")
@@ -307,24 +309,27 @@ export function registerRendererProtocol() {
 
     try {
       const range = request.headers.get("range")
-      const response = await net.fetch(pathToFileURL(file).toString(), {
+      let response = await net.fetch(pathToFileURL(file).toString(), {
         headers: range ? { range } : undefined,
       })
-      if (response.status >= 400) {
-        writeLog(
-          "protocol",
-          "fetch failed",
-          {
-            url: request.url,
-            file,
-            status: response.status,
-            statusText: response.statusText,
-          },
-          "error",
-        )
+      if (response.status >= 400 && !targetPath.includes(".")) {
+        const fallback = resolve(rendererRoot, "index.html")
+        response = await net.fetch(pathToFileURL(fallback).toString(), {
+          headers: range ? { range } : undefined,
+        })
+        file = fallback
       }
       return addDocumentPolicy(response, file)
     } catch (error) {
+      if (!targetPath.includes(".")) {
+        try {
+          const fallback = resolve(rendererRoot, "index.html")
+          const response = await net.fetch(pathToFileURL(fallback).toString(), {
+            headers: request.headers.get("range") ? { range: request.headers.get("range")! } : undefined,
+          })
+          return addDocumentPolicy(response, fallback)
+        } catch {}
+      }
       writeLog("protocol", "fetch error", { url: request.url, file, error }, "error")
       return new Response("Not found", { status: 404 })
     }
