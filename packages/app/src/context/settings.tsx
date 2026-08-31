@@ -263,24 +263,7 @@ export const { use: useSettings, provider: SettingsProvider } = createSimpleCont
     // Frozen during layout toggle to prevent the keyed <Show> in AppInterface
     // from destroying the Router before reload completes.
     const [layoutTransitioning, setLayoutTransitioning] = createSignal<boolean | undefined>(undefined)
-    const newLayoutDesigns = createMemo(() => {
-      const frozen = layoutTransitioning()
-      if (frozen !== undefined) return frozen
-      if (layoutUpgrade()) return true
-      if (!ready() && !oldInterfaceRetired()) return legacyNewLayoutDesignsDefault
-      if (!layoutTransitionClassified()) {
-        return resolveNewLayoutDesigns(
-          oldInterfaceRetired(),
-          store.general?.newLayoutDesigns,
-          legacyNewLayoutDesignsDefault,
-        )
-      }
-      return resolveNewLayoutDesigns(
-        oldInterfaceRetired(),
-        store.general?.newLayoutDesigns,
-        layoutTransitionEligible() ? legacyNewLayoutDesignsDefault : newLayoutDesignsDefault,
-      )
-    })
+    const newLayoutDesigns = createMemo(() => false)
     const visible = (preference: () => boolean) => createMemo(() => !newLayoutDesigns() || preference())
     const initializeAgentVisibility = (existing: boolean) => {
       const initial = initialAgentVisibility(store.general?.agentVisibilityInitialized, existing, launchState.previous)
@@ -329,6 +312,11 @@ export const { use: useSettings, provider: SettingsProvider } = createSimpleCont
         setStore("general", "newLayoutDesigns", true)
       }
       setLaunchState("migrationApplied", true)
+    })
+
+    createEffect(() => {
+      if (!ready() || store.general?.newLayoutDesigns === false) return
+      setStore("general", "newLayoutDesigns", false)
     })
 
     createEffect(() => {
@@ -435,7 +423,7 @@ export const { use: useSettings, provider: SettingsProvider } = createSimpleCont
         },
         newLayoutDesigns,
         setNewLayoutDesigns(value: boolean) {
-          const next = oldInterfaceRetired() ? true : value
+          const next = false
           if (newLayoutDesigns() === next) return
           if (typeof window === "undefined") {
             setStore("general", "newLayoutDesigns", next)

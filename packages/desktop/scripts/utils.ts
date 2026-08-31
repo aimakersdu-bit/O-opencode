@@ -62,7 +62,19 @@ function nativeTarget() {
   throw new Error(`Unsupported platform: ${platform}/${arch}`)
 }
 
-export function getCurrentCli(target = RUST_TARGET ?? nativeTarget()) {
+function desktopTarget() {
+  const target = Bun.env.OPENCODE_DESKTOP_TARGET
+  if (!target) return
+  if (target === "darwin-arm64") return "aarch64-apple-darwin"
+  if (target === "darwin-x64") return "x86_64-apple-darwin"
+  if (target === "win32-arm64") return "aarch64-pc-windows-msvc"
+  if (target === "win32-x64") return "x86_64-pc-windows-msvc"
+  if (target === "linux-arm64") return "aarch64-unknown-linux-gnu"
+  if (target === "linux-x64") return "x86_64-unknown-linux-gnu"
+  throw new Error(`Unsupported OPENCODE_DESKTOP_TARGET: ${target}`)
+}
+
+export function getCurrentCli(target = RUST_TARGET ?? desktopTarget() ?? nativeTarget()) {
   const binaryConfig = CLI_BINARIES.find((item) => item.rustTarget === target)
   if (!binaryConfig) throw new Error(`CLI configuration not available for target '${target}'`)
 
@@ -72,7 +84,7 @@ export function getCurrentCli(target = RUST_TARGET ?? nativeTarget()) {
 export async function downloadCliToResources() {
   const cli = getCurrentCli()
   const directory = await mkdtemp(join(tmpdir(), "opencode-cli-"))
-  const dest = windowsify("resources/opencode-cli")
+  const dest = windowsify("resources/opencode-cli", cli.os === "win32")
   try {
     await $`bun install --no-save --cwd ${directory} ${`${cli.package}@${CLI_VERSION}`} ${`--os=${cli.os}`} ${`--cpu=${cli.cpu}`}`
     await copyFile(
@@ -91,7 +103,7 @@ export async function downloadCliToResources() {
   console.log(`Copied ${cli.package} to ${dest}`)
 }
 
-export function windowsify(path: string) {
+export function windowsify(path: string, windows = process.platform === "win32") {
   if (path.endsWith(".exe")) return path
-  return `${path}${process.platform === "win32" ? ".exe" : ""}`
+  return `${path}${windows ? ".exe" : ""}`
 }

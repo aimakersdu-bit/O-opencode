@@ -85,7 +85,6 @@ async function request<T>(cfg: Config, pathname: string, body: unknown, token = 
     url,
     body,
     hasToken: Boolean(token),
-    tokenPrefix: prefix(token),
   })
   const response = await fetch(url, {
     method: "POST",
@@ -101,7 +100,6 @@ async function request<T>(cfg: Config, pathname: string, body: unknown, token = 
     url,
     status: response.status,
     ok: response.ok,
-    body: text.slice(0, 2000),
   })
   if (!response.ok) throw new Error(`model platform request failed: ${response.status}`)
   return JSON.parse(text) as T

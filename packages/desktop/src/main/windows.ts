@@ -298,7 +298,13 @@ export function registerRendererProtocol() {
       return new Response("Not found", { status: 404 })
     }
 
-    const decodedPath = decodeURIComponent(url.pathname)
+    let decodedPath: string
+    try {
+      decodedPath = decodeURIComponent(url.pathname)
+    } catch {
+      writeLog("protocol", "rejected path", { url: request.url }, "warn")
+      return new Response("Not found", { status: 404 })
+    }
     const targetPath = decodedPath === "/" || decodedPath === "" ? "/index.html" : decodedPath
     let file = resolve(rendererRoot, `.${targetPath}`)
     const rel = relative(rendererRoot, file)

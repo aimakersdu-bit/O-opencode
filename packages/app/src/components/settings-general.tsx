@@ -266,14 +266,9 @@ export const SettingsGeneral: Component = () => {
         >
           <div data-action="settings-new-layout-designs">
             <Switch
-              checked={settings.general.newLayoutDesigns()}
-              onChange={(checked) => {
-                settings.general.setNewLayoutDesigns(checked)
-                if (!checked) return
-                void import("@/components/settings-v2").then((module) => {
-                  void dialog.show(() => <module.DialogSettings />)
-                })
-              }}
+              checked={false}
+              disabled
+              onChange={() => settings.general.setNewLayoutDesigns(false)}
             />
           </div>
         </SettingsRow>
@@ -748,7 +743,7 @@ export const SettingsGeneral: Component = () => {
       </div>
 
       <div class="flex flex-col gap-8 w-full">
-        <Show when={settings.general.layoutTransitionAvailable()}>
+        <Show when={true}>
           <InterfaceSection />
         </Show>
 

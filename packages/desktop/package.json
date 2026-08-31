@@ -1,7 +1,7 @@
 {
   "name": "@opencode-ai/desktop",
   "private": true,
-  "version": "0.0.0-upgrade-v1-18-15-202608110613",
+  "version": "1.18.15-bx",
   "type": "module",
   "license": "MIT",
   "homepage": "https://opencode.ai",

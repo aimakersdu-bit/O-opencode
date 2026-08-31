@@ -9,6 +9,7 @@ export function LayoutTransitionToggle(props: {
   badge: string
   description: string
   checked: boolean
+  disabled?: boolean
   onChange: (checked: boolean) => void
 }) {
   return (
@@ -25,7 +26,7 @@ export function LayoutTransitionToggle(props: {
             description={props.description}
           >
             <div data-action="settings-new-layout-designs">
-              <Switch checked={props.checked} onChange={props.onChange} />
+              <Switch checked={props.checked} disabled={props.disabled} onChange={props.onChange} />
             </div>
           </SettingsRowV2>
         </SettingsListV2>

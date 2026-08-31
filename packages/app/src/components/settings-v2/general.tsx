@@ -304,14 +304,9 @@ export const SettingsGeneralV2: Component<{
       title={language.t("settings.general.row.newInterface.title")}
       badge={language.t("settings.general.row.newInterface.badge")}
       description={language.t("settings.general.row.newInterface.description")}
-      checked={settings.general.newLayoutDesigns()}
-      onChange={(checked) => {
-        settings.general.setNewLayoutDesigns(checked)
-        if (checked) return
-        void import("@/components/dialog-settings").then((module) => {
-          void dialog.show(() => <module.DialogSettings />)
-        })
-      }}
+      checked={false}
+      disabled
+      onChange={() => settings.general.setNewLayoutDesigns(false)}
     />
   )
 
@@ -542,7 +537,7 @@ export const SettingsGeneralV2: Component<{
       </div>
 
       <div class="settings-v2-tab-body">
-        <Show when={settings.general.layoutTransitionAvailable()}>
+        <Show when={true}>
           <InterfaceSection />
         </Show>
 
