@@ -5,7 +5,7 @@ import { showToast } from "@/utils/toast"
 import { useProviders } from "@/hooks/use-providers"
 import { createMemo, type Component, For, Show } from "solid-js"
 import { useLanguage } from "@/context/language"
-import { useServerSDK } from "@/context/server-sdk"
+import { useServerProtocol, useServerSDK } from "@/context/server-sdk"
 import { useServerSync } from "@/context/server-sync"
 import { SettingsList } from "./settings-list"
 import { SettingsServerPicker, SettingsServerScope } from "./settings-server-picker"
@@ -13,7 +13,7 @@ import { SettingsServerPicker, SettingsServerScope } from "./settings-server-pic
 type ProviderSource = "env" | "api" | "config" | "custom"
 type ProviderItem = ReturnType<ReturnType<typeof useProviders>["connected"]>[number]
 
-export const SettingsProviders: Component = () => {
+export const SettingsProviders: Component<{ onBack?: () => void }> = (props) => {
   return (
     <SettingsServerScope>
       <SettingsProvidersContent />
@@ -24,8 +24,9 @@ export const SettingsProviders: Component = () => {
 const SettingsProvidersContent: Component = () => {
   const language = useLanguage()
   const serverSDK = useServerSDK()
+  const protocol = useServerProtocol()
   const serverSync = useServerSync()
-  const providers = useProviders()
+  const providers = useProviders(() => undefined)
 
   const connected = createMemo(() => {
     return providers
@@ -52,7 +53,8 @@ const SettingsProvidersContent: Component = () => {
     return language.t("settings.providers.tag.other")
   }
 
-  const canDisconnect = (item: ProviderItem) => source(item) !== "env" && item.id !== "opencode-model-platform"
+  const canDisconnect = (item: ProviderItem) =>
+    source(item) !== "env" && item.id !== "opencode-model-platform" && (protocol() === "v1" || !isConfigCustom(item.id))
 
   const isConfigCustom = (providerID: string) => {
     const provider = serverSync().data.config.provider?.[providerID]
@@ -63,6 +65,7 @@ const SettingsProvidersContent: Component = () => {
   }
 
   const disableProvider = async (providerID: string, name: string) => {
+    if (protocol() !== "v1") return
     const before = serverSync().data.config.disabled_providers ?? []
     const next = before.includes(providerID) ? before : [...before, providerID]
     serverSync().set("config", "disabled_providers", next)

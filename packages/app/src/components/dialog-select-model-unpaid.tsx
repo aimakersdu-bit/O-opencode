@@ -7,6 +7,7 @@ import { type Component, Show } from "solid-js"
 import { useLocal } from "@/context/local"
 import { ModelTooltip } from "./model-tooltip"
 import { useLanguage } from "@/context/language"
+import { decode64 } from "@/utils/base64"
 
 type ModelState = ReturnType<typeof useLocal>["model"]
 
@@ -15,7 +16,18 @@ export const DialogSelectModelUnpaid: Component<{ model?: ModelState }> = (props
   const model = props.model ?? local.model
   const dialog = useDialog()
   const language = useLanguage()
+  const directory = () => decode64(local.slug())
 
+  const openProviders = (provider?: string) => {
+    void import("./dialog-connect-provider").then((x) => {
+      const controller = x.useProviderConnectController()
+      controller.select(provider)
+      void dialog.show(() => <x.DialogConnectProvider controller={controller} directory={directory} />)
+    })
+  }
+
+  const connect = (provider: string) => openProviders(provider)
+  const all = () => openProviders()
   let listRef: ListRef | undefined
   const handleKeyDown = (e: KeyboardEvent) => {
     if (e.key === "Escape") return

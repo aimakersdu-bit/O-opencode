@@ -22,7 +22,7 @@ http://127.0.0.1:40192
 默认 `EXTERNAL_ACCESS_TOKEN`：
 
 ```txt
-mock-external-token
+iy8MCojtQzVKSc6vAhwdU0lOL3TE4DbN
 ```
 
 默认 LDAP 测试账号：

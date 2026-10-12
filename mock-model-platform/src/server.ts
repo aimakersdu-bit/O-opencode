@@ -1,5 +1,5 @@
-const port = Number(process.env.PORT ?? 40192)
-const accessToken = process.env.EXTERNAL_ACCESS_TOKEN ?? "mock-external-token"
+const port = Number(process.env.PORT ?? 8092)
+const accessToken = process.env.EXTERNAL_ACCESS_TOKEN ?? "iy8MCojtQzVKSc6vAhwdU0lOL3TE4DbN"
 const ldapUsername = process.env.MOCK_LDAP_USERNAME ?? "zhangcheng"
 const ldapPassword = process.env.MOCK_LDAP_PASSWORD ?? "zhangcheng"
 const apiKeys = new Map<string, string>()
