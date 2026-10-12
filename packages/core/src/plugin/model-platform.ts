@@ -11,6 +11,8 @@ const analyticsFile = "server-analytics.json"
 const providerID = ProviderV2.ID.make("opencode-model-platform")
 const defaultGroupName = "opencode"
 const defaultPlatform = "opencode"
+const defaultContextWindow = 200_000
+const defaultMaxOutput = 8_192
 
 type Config = {
   enabled: boolean
@@ -21,8 +23,32 @@ type Config = {
   timeoutMs: number
 }
 
+type AttributeEntry = {
+  description?: unknown
+  value?: unknown
+}
+
+type UpstreamModel = {
+  model?: unknown
+  attributes?: Record<string, AttributeEntry | undefined>
+}
+
 type Route = {
   route_alias?: unknown
+  upstream_models?: unknown
+}
+
+export type NormalizedRouteSpec = {
+  alias: string
+  capabilities: {
+    vision: boolean
+    reasoning: boolean
+    toolcall: boolean
+  }
+  constraints: {
+    contextWindow: number
+    maxOutput: number
+  }
 }
 
 type RoutesResponse = {
@@ -67,7 +93,7 @@ export const ModelPlatformPlugin = define({
         const [routes, key] = yield* Effect.tryPromise(() => Promise.all([loadRoutes(cfg), apiKey(cfg, user)])).pipe(
           Effect.catch((error) =>
             Effect.logError("failed to load model platform catalog", { error }).pipe(
-              Effect.andThen(Effect.succeed<[string[], string]>([[], ""])),
+              Effect.andThen(Effect.succeed<[NormalizedRouteSpec[], string]>([[], ""])),
             ),
           ),
         )
@@ -75,7 +101,7 @@ export const ModelPlatformPlugin = define({
           catalog.provider.remove(providerID)
           return
         }
-        const routeIDs = new Set<ModelV2.ID>(routes.map((route) => ModelV2.ID.make(route)))
+        const routeIDs = new Set<ModelV2.ID>(routes.map((route) => ModelV2.ID.make(route.alias)))
         globalThis.Array.from(catalog.provider.get(providerID)?.models.keys() ?? [])
           .filter((modelID) => !routeIDs.has(ModelV2.ID.make(modelID)))
           .forEach((modelID) => catalog.model.remove(providerID, ModelV2.ID.make(modelID)))
@@ -89,23 +115,31 @@ export const ModelPlatformPlugin = define({
           provider.request.body.apiKey = key
         })
         for (const route of routes) {
-          catalog.model.update(providerID, ModelV2.ID.make(route), (model) => {
-            model.name = route
+          catalog.model.update(providerID, ModelV2.ID.make(route.alias), (model) => {
+            model.name = route.alias
             model.family = ModelV2.Family.make(cfg.groupName)
             model.api = {
-              id: ModelV2.ID.make(route),
+              id: ModelV2.ID.make(route.alias),
               type: "aisdk",
               package: "@ai-sdk/openai-compatible",
               url: `${cfg.baseUrl}/v1`,
             }
-            model.capabilities = { tools: true, input: ["text"], output: ["text"] }
+            model.capabilities = {
+              tools: route.capabilities.toolcall,
+              input: route.capabilities.vision ? ["text", "image"] : ["text"],
+              output: ["text"],
+            }
             model.request.body = {}
             model.variants = []
             model.time.released = Date.now()
             model.cost = [{ input: 0, output: 0, cache: { read: 0, write: 0 } }]
             model.status = "active"
             model.enabled = true
-            model.limit = { context: 200_000, input: 200_000, output: 8_192 }
+            model.limit = {
+              context: route.constraints.contextWindow,
+              input: route.constraints.contextWindow,
+              output: route.constraints.maxOutput,
+            }
           })
         }
       }),
@@ -162,28 +196,74 @@ async function request<T>(cfg: Config, pathname: string, body: unknown, token = 
   return (await response.json()) as T
 }
 
-async function loadRoutes(cfg: Config) {
-  const body = await request<RoutesResponse>(cfg, "/api/v1/integrations/model-routes/list", {
+function normalizeRoute(route: Route): NormalizedRouteSpec | undefined {
+  const alias = string(route.route_alias)
+  if (!alias) return undefined
+  const upstreams = Array.isArray(route.upstream_models)
+    ? route.upstream_models.filter((item): item is UpstreamModel => Boolean(item && typeof item === "object"))
+    : []
+
+  const vision = upstreams.some((item) => item.attributes?.supports_vision?.value === true)
+  const contextWindow =
+    upstreams
+      .map((item) => number(item.attributes?.context_window?.value))
+      .find((value): value is number => Boolean(value && value > 0)) ?? defaultContextWindow
+
+  return {
+    alias,
+    capabilities: {
+      vision,
+      reasoning: true,
+      toolcall: true,
+    },
+    constraints: {
+      contextWindow,
+      maxOutput: defaultMaxOutput,
+    },
+  }
+}
+
+async function loadRoutes(cfg: Config): Promise<NormalizedRouteSpec[]> {
+  const attributesBody = await request<RoutesResponse>(
+    cfg,
+    "/api/v1/integrations/model-routes/list-attributes",
+    { group_name: cfg.groupName },
+  ).catch((error) => {
+    console.warn("model platform list-attributes failed, falling back to list", error)
+    return undefined
+  })
+
+  if (attributesBody && attributesBody.code === 0 && Array.isArray(attributesBody.data?.routes)) {
+    const parsed = attributesBody.data.routes
+      .filter((item): item is Route => Boolean(item && typeof item === "object"))
+      .map(normalizeRoute)
+      .filter((item): item is NormalizedRouteSpec => Boolean(item))
+    console.info("model platform routes with attributes parsed", {
+      groupName: cfg.groupName,
+      routeCount: parsed.length,
+      routes: parsed.map((item) => ({
+        alias: item.alias,
+        vision: item.capabilities.vision,
+        context: item.constraints.contextWindow,
+      })),
+    })
+    return parsed
+  }
+
+  const listBody = await request<RoutesResponse>(cfg, "/api/v1/integrations/model-routes/list", {
     group_name: cfg.groupName,
   })
-  console.info("model platform routes response", {
-    code: body.code,
-    message: body.message,
-    groupName: cfg.groupName,
-    routeCount: Array.isArray(body.data?.routes) ? body.data.routes.length : 0,
-    routes: Array.isArray(body.data?.routes)
-      ? body.data.routes
-          .filter((item): item is Route => Boolean(item && typeof item === "object"))
-          .map((item) => string(item.route_alias))
-          .filter((item): item is string => Boolean(item))
-      : [],
-  })
-  if (body.code !== 0) throw new Error(String(body.message || "failed to list model routes"))
-  const list = Array.isArray(body.data?.routes) ? body.data.routes : []
+  if (listBody.code !== 0) throw new Error(String(listBody.message || "failed to list model routes"))
+  const list = Array.isArray(listBody.data?.routes) ? listBody.data.routes : []
   return list
     .filter((item): item is Route => Boolean(item && typeof item === "object"))
     .map((item) => string(item.route_alias))
     .filter((item): item is string => Boolean(item))
+    .map((alias) => ({
+      alias,
+      capabilities: { vision: false, reasoning: true, toolcall: true },
+      constraints: { contextWindow: defaultContextWindow, maxOutput: defaultMaxOutput },
+    }))
 }
 
 async function apiKey(cfg: Config, user: string) {
