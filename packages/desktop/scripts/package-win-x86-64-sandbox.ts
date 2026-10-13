@@ -5,6 +5,8 @@ import path from "node:path"
 const packageDir = path.resolve(import.meta.dir, "..")
 const rootDir = path.resolve(packageDir, "../..")
 const env = {
+  NODE_TLS_REJECT_UNAUTHORIZED: process.env.NODE_TLS_REJECT_UNAUTHORIZED ?? "0",
+  MODELS_DEV_API_JSON: process.env.MODELS_DEV_API_JSON ?? "/tmp/models-dev-api.json",
   ...process.env,
   OPENCODE_DESKTOP_TARGET: "win32-x64",
   OPENCODE_DESKTOP_BUILD_VARIANT: "sandbox",
