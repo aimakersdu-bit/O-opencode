@@ -13,5 +13,6 @@
       "@test/*": ["./test/*"],
       "@tui/*": ["../tui/src/*"]
     }
-  }
+  },
+  "exclude": ["resources", "node_modules", "dist"]
 }

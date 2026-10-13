@@ -226,6 +226,27 @@ const discoverSkills = Effect.fnUntraced(function* (
     }
   }
 
+  // Built-in Superpowers skills shipped with OpenCode
+  const resourcesPath = (process as unknown as { resourcesPath?: string }).resourcesPath
+  const bundledSuperpowersDirs = [
+    ...(resourcesPath ? [path.join(resourcesPath, "superpowers", "skills")] : []),
+    path.resolve(__dirname, "../../resources/superpowers/skills"),
+    path.resolve(__dirname, "../../../opencode/resources/superpowers/skills"),
+    path.resolve(process.cwd(), "packages/opencode/resources/superpowers/skills"),
+    path.resolve(process.cwd(), "resources/superpowers/skills"),
+    "/Users/bigc/Downloads/claw/superpowers/skills",
+  ]
+  const bundledSuperpowersDir = bundledSuperpowersDirs.find((dir) => {
+    try {
+      return require("fs").existsSync(dir)
+    } catch {
+      return false
+    }
+  })
+  if (bundledSuperpowersDir && (yield* fsys.isDir(bundledSuperpowersDir))) {
+    yield* scan(state, bundledSuperpowersDir, SKILL_PATTERN, { scope: "builtin-superpowers" })
+  }
+
   return {
     matches: Array.from(state.matches),
     dirs: Array.from(state.dirs),
