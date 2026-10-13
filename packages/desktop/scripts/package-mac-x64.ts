@@ -11,6 +11,8 @@ const patchedDependencyPackageJsons = [
   path.join(rootDir, "node_modules/.bun/msgpackr-extract@3.0.3/node_modules/msgpackr-extract/package.json"),
 ]
 const env = {
+  NODE_TLS_REJECT_UNAUTHORIZED: process.env.NODE_TLS_REJECT_UNAUTHORIZED ?? "0",
+  MODELS_DEV_API_JSON: process.env.MODELS_DEV_API_JSON ?? "/tmp/models-dev-api.json",
   ...process.env,
   OPENCODE_DESKTOP_TARGET: "darwin-x64",
 }
