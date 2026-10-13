@@ -6,6 +6,7 @@ import { Context, Effect, Layer } from "effect"
 import { Global } from "../global"
 import { Flag } from "../flag/flag"
 import { isAbsolute, join } from "path"
+import fs from "fs"
 import { DatabaseMigration } from "./migration"
 import { InstallationChannel } from "../installation/version"
 import { makeGlobalNode } from "../effect/app-node"
@@ -40,18 +41,71 @@ export function layerFromPath(filename: string) {
   return layer.pipe(Layer.provide(sqliteLayer({ filename })))
 }
 
+export function migrateAndResolveDatabasePath(dataDir: string, targetFilename = "opencode-baixin.db") {
+  const targetPath = join(dataDir, targetFilename)
+
+  try {
+    if (!fs.existsSync(dataDir)) {
+      fs.mkdirSync(dataDir, { recursive: true })
+      return targetPath
+    }
+
+    const entries = fs.readdirSync(dataDir)
+    const dbFiles = entries
+      .filter((file) => /^opencode.*\.db$/i.test(file) && !/\.db-(wal|shm)$/i.test(file))
+      .map((file) => {
+        const fullPath = join(dataDir, file)
+        try {
+          const stat = fs.statSync(fullPath)
+          return { name: file, fullPath, mtimeMs: stat.mtimeMs, isFile: stat.isFile() }
+        } catch {
+          return null
+        }
+      })
+      .filter((item): item is NonNullable<typeof item> => item !== null && item.isFile)
+
+    if (dbFiles.length === 0) {
+      return targetPath
+    }
+
+    dbFiles.sort((a, b) => b.mtimeMs - a.mtimeMs)
+    const latest = dbFiles[0]
+
+    if (latest.name === targetFilename) {
+      return targetPath
+    }
+
+    fs.copyFileSync(latest.fullPath, targetPath)
+
+    const sourceWal = `${latest.fullPath}-wal`
+    const sourceShm = `${latest.fullPath}-shm`
+    const targetWal = `${targetPath}-wal`
+    const targetShm = `${targetPath}-shm`
+
+    if (fs.existsSync(sourceWal)) {
+      try {
+        fs.copyFileSync(sourceWal, targetWal)
+      } catch {}
+    }
+    if (fs.existsSync(sourceShm)) {
+      try {
+        fs.copyFileSync(sourceShm, targetShm)
+      } catch {}
+    }
+  } catch (error) {
+    console.error("[Database] Failed during database auto-migration:", error)
+  }
+
+  return targetPath
+}
+
 export function path() {
   if (Flag.OPENCODE_DB) {
     if (Flag.OPENCODE_DB === ":memory:" || isAbsolute(Flag.OPENCODE_DB)) return Flag.OPENCODE_DB
     return join(Global.Path.data, Flag.OPENCODE_DB)
   }
-  if (
-    ["latest", "beta", "prod"].includes(InstallationChannel) ||
-    process.env.OPENCODE_DISABLE_CHANNEL_DB === "1" ||
-    process.env.OPENCODE_DISABLE_CHANNEL_DB === "true"
-  )
-    return join(Global.Path.data, "opencode.db")
-  return join(Global.Path.data, `opencode-${InstallationChannel.replace(/[^a-zA-Z0-9._-]/g, "-")}.db`)
+  return migrateAndResolveDatabasePath(Global.Path.data, "opencode-baixin.db")
 }
 
 export const node = makeGlobalNode({ service: Service, layer: layerFromPath(path()), deps: [] })
+
