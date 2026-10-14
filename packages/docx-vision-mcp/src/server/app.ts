@@ -3,7 +3,6 @@ import { URL } from "node:url"
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js"
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js"
 import { isInitializeRequest } from "@modelcontextprotocol/sdk/types.js"
-import { createMcpServer } from "./server/mcp"
 
 export function createServerFromMcp(mcpServer: McpServer) {
   const transports = new Map<string, StreamableHTTPServerTransport>()
