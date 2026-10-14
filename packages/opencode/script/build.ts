@@ -47,7 +47,10 @@ const createEmbeddedWebUIBundle = async () => {
   ].join("\n")
 }
 
+import { createEmbeddedPluginBundle } from "./generate-plugin-assets"
+
 const embeddedFileMap = skipEmbedWebUi ? null : await createEmbeddedWebUIBundle()
+const embeddedPluginMap = await createEmbeddedPluginBundle(path.resolve(dir, "../.."), dir)
 const treeSitterWorker = await Bun.file(fileURLToPath(import.meta.resolve("@opentui/core/parser.worker"))).text()
 
 const allTargets: {
@@ -182,12 +185,14 @@ for (const item of targets) {
     files: {
       [treeSitterWorkerPath]: treeSitterWorker,
       ...(embeddedFileMap ? { "opencode-web-ui.gen.ts": embeddedFileMap } : {}),
+      "opencode-plugin-asset.gen.ts": embeddedPluginMap,
     },
     entrypoints: [
       "./src/index.ts",
       workerPath,
       treeSitterWorkerPath,
       ...(embeddedFileMap ? ["opencode-web-ui.gen.ts"] : []),
+      "opencode-plugin-asset.gen.ts",
     ],
     define: {
       FFF_LIBC: JSON.stringify(item.abi === "musl" ? "musl" : "gnu"),
