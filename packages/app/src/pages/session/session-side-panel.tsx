@@ -34,7 +34,10 @@ import { SessionContextUsage } from "@/components/session-context-usage"
 
 const reviewTabID = "session-side-panel-review-tab"
 const reviewTabPanelID = "session-side-panel-review-tabpanel"
+const ocrTabID = "session-side-panel-ocr-tab"
+const ocrTabPanelID = "session-side-panel-ocr-tabpanel"
 const fileBrowserTabPanelID = "session-side-panel-file-browser-tabpanel"
+import { OcrReviewPanel } from "./ocr-review"
 import { SessionContextTab, SortableTab, SortableTabV2, FileVisual } from "@/components/session"
 import { OpenInAppV2 } from "@/components/session/open-in-app-v2"
 import { useCommand } from "@/context/command"
@@ -363,6 +366,16 @@ export function SessionSidePanel(props: {
                                   </div>
                                 </Tabs.Trigger>
                               </Show>
+                              <Tabs.Trigger
+                                value="ocr"
+                                id={ocrTabID}
+                                aria-controls={activeTab() === "ocr" ? ocrTabPanelID : undefined}
+                              >
+                                <div class="flex items-center gap-1.5">
+                                  <Icon name="code" size="small" class="text-brand-400" />
+                                  <div>OCR 审查</div>
+                                </div>
+                              </Tabs.Trigger>
                               <Show when={contextOpen()}>
                                 <Tabs.Trigger
                                   value="context"
@@ -477,6 +490,22 @@ export function SessionSidePanel(props: {
                             </div>
                           </Show>
 
+                          <Show when={activeTab() === "ocr"}>
+                            <div
+                              id={ocrTabPanelID}
+                              role="tabpanel"
+                              aria-labelledby={ocrTabID}
+                              data-slot="tabs-content"
+                              class="flex flex-col h-full overflow-hidden contain-strict"
+                            >
+                              <OcrReviewPanel
+                                diffs={props.diffs}
+                                sessionID={() => params.id ?? ""}
+                                onViewFile={props.focusReviewDiff}
+                              />
+                            </div>
+                          </Show>
+
                           <Show when={activeTab() === "empty"}>
                             <Tabs.Content value="empty" class="flex flex-col h-full overflow-hidden contain-strict">
                               <div class="relative pt-2 flex-1 min-h-0 overflow-hidden">
@@ -571,6 +600,16 @@ export function SessionSidePanel(props: {
                                   : language.t("session.tab.review")}
                               </Tabs.Trigger>
                             </Show>
+                            <Tabs.Trigger
+                              value="ocr"
+                              id={`${ocrTabID}-v2`}
+                              aria-controls={activeTab() === "ocr" ? ocrTabPanelID : undefined}
+                            >
+                              <div class="flex items-center gap-1.5">
+                                <Icon name="code" size="small" class="text-brand-400" />
+                                <div>OCR 审查</div>
+                              </div>
+                            </Tabs.Trigger>
                             <Show when={contextOpen()}>
                               <Tabs.Trigger
                                 value="context"
@@ -702,6 +741,22 @@ export function SessionSidePanel(props: {
                             class="flex flex-col h-full overflow-hidden contain-strict"
                           >
                             {props.reviewPanel()}
+                          </div>
+                        </Show>
+
+                        <Show when={activeTab() === "ocr"}>
+                          <div
+                            id={ocrTabPanelID}
+                            role="tabpanel"
+                            aria-labelledby={ocrTabID}
+                            data-slot="tabs-content"
+                            class="flex flex-col h-full overflow-hidden contain-strict"
+                          >
+                            <OcrReviewPanel
+                              diffs={props.diffs}
+                              sessionID={() => params.id ?? ""}
+                              onViewFile={props.focusReviewDiff}
+                            />
                           </div>
                         </Show>
 

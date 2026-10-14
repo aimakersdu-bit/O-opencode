@@ -1,0 +1,180 @@
+import { For, Show, type JSX } from "solid-js"
+import { Button } from "@opencode-ai/ui/button"
+import { Icon } from "@opencode-ai/ui/icon"
+import type { OcrReviewStore } from "./ocr-review-store"
+import type { OcrReviewMode } from "./types"
+
+export interface OcrIdleViewProps {
+  store: OcrReviewStore
+  onStartReview: () => void
+  onViewFile?: (file: string) => void
+}
+
+export function OcrIdleView(props: OcrIdleViewProps) {
+  const selectedCount = () => props.store.state.files.filter((f) => f.selected).length
+  const totalCount = () => props.store.state.files.length
+
+  const handleModeChange = (mode: OcrReviewMode) => {
+    props.store.setMode(mode)
+  }
+
+  const handleSelectAll = () => {
+    const allSelected = selectedCount() === totalCount()
+    props.store.setAllFilesSelected(!allSelected)
+  }
+
+  return (
+    <div class="flex flex-col h-full overflow-y-auto px-4 py-3 gap-4 text-sm text-text-base">
+      {/* 头部审查模式切换 */}
+      <div class="flex flex-col gap-2">
+        <div class="text-xs font-semibold text-text-weak uppercase tracking-wider">审查范围</div>
+        <div class="grid grid-cols-3 gap-1.5 p-1 bg-background-base rounded-lg border border-border-base">
+          <button
+            type="button"
+            onClick={() => handleModeChange("uncommitted")}
+            class="px-2 py-1 text-xs font-medium rounded transition-colors text-center"
+            classList={{
+              "bg-background-stronger text-text-strong shadow-xs": props.store.state.mode === "uncommitted",
+              "text-text-weak hover:text-text-base": props.store.state.mode !== "uncommitted",
+            }}
+          >
+            未提交修改
+          </button>
+          <button
+            type="button"
+            onClick={() => handleModeChange("branch")}
+            class="px-2 py-1 text-xs font-medium rounded transition-colors text-center"
+            classList={{
+              "bg-background-stronger text-text-strong shadow-xs": props.store.state.mode === "branch",
+              "text-text-weak hover:text-text-base": props.store.state.mode !== "branch",
+            }}
+          >
+            对比基准分支
+          </button>
+          <button
+            type="button"
+            onClick={() => handleModeChange("commit")}
+            class="px-2 py-1 text-xs font-medium rounded transition-colors text-center"
+            classList={{
+              "bg-background-stronger text-text-strong shadow-xs": props.store.state.mode === "commit",
+              "text-text-weak hover:text-text-base": props.store.state.mode !== "commit",
+            }}
+          >
+            指定提交
+          </button>
+        </div>
+      </div>
+
+      {/* 待审文件精选列表 */}
+      <div class="flex flex-col flex-1 min-h-0 gap-2">
+        <div class="flex items-center justify-between">
+          <div class="flex items-center gap-2">
+            <span class="text-xs font-semibold text-text-weak uppercase tracking-wider">待审文件清单</span>
+            <span class="text-xs px-1.5 py-0.5 rounded-full bg-background-stronger text-text-weak">
+              {selectedCount()} / {totalCount()}
+            </span>
+          </div>
+          <Show when={totalCount() > 0}>
+            <button
+              type="button"
+              onClick={handleSelectAll}
+              class="text-xs text-brand-500 hover:text-brand-400 font-medium cursor-pointer"
+            >
+              {selectedCount() === totalCount() ? "取消全选" : "全选"}
+            </button>
+          </Show>
+        </div>
+
+        <div class="flex-1 overflow-y-auto rounded-lg border border-border-base bg-background-base divide-y divide-border-base min-h-[160px]">
+          <Show
+            when={totalCount() > 0}
+            fallback={
+              <div class="flex flex-col items-center justify-center h-full py-8 text-text-weak gap-2">
+                <Icon name="code" class="size-6 opacity-40" />
+                <span class="text-xs">当前工作区暂无代码变更</span>
+              </div>
+            }
+          >
+            <For each={props.store.state.files}>
+              {(file) => (
+                <div class="flex items-center justify-between px-3 py-2 hover:bg-background-stronger/50 transition-colors group">
+                  <label class="flex items-center gap-2.5 flex-1 min-w-0 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={file.selected}
+                      onChange={() => props.store.toggleFile(file.path)}
+                      class="size-4 rounded border-border-strong text-brand-600 focus:ring-brand-500"
+                    />
+                    <span
+                      class="truncate font-mono text-xs text-text-strong group-hover:text-brand-400"
+                      title={file.path}
+                      onClick={(e) => {
+                        e.preventDefault()
+                        props.onViewFile?.(file.path)
+                      }}
+                    >
+                      {file.path}
+                    </span>
+                  </label>
+                  <div class="flex items-center gap-1.5 text-[11px] shrink-0 font-mono">
+                    <Show when={file.additions > 0}>
+                      <span class="text-emerald-500">+{file.additions}</span>
+                    </Show>
+                    <Show when={file.deletions > 0}>
+                      <span class="text-rose-500">-{file.deletions}</span>
+                    </Show>
+                  </div>
+                </div>
+              )}
+            </For>
+          </Show>
+        </div>
+      </div>
+
+      {/* 命中企业规约卡片 */}
+      <Show when={props.store.state.ruleGroups.length > 0}>
+        <div class="flex flex-col gap-2 p-3 rounded-lg border border-border-base bg-background-base/60">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-semibold text-text-weak uppercase tracking-wider flex items-center gap-1.5">
+              <Icon name="folder" class="size-3.5 text-brand-500" />
+              企业与项目审查规约 (.opencodereview/rule.json)
+            </span>
+          </div>
+          <div class="flex flex-col gap-1.5">
+            <For each={props.store.state.ruleGroups[0]?.rules}>
+              {(rule) => (
+                <div class="flex items-center gap-2 text-xs text-text-base">
+                  <span
+                    class="px-1.5 py-0.5 text-[10px] font-semibold rounded font-mono uppercase"
+                    classList={{
+                      "bg-rose-500/15 text-rose-400 border border-rose-500/30": rule.severity === "critical",
+                      "bg-amber-500/15 text-amber-400 border border-amber-500/30": rule.severity === "high",
+                      "bg-blue-500/15 text-blue-400 border border-blue-500/30":
+                        rule.severity === "medium" || !rule.severity,
+                    }}
+                  >
+                    {rule.id}
+                  </span>
+                  <span class="truncate">{rule.name}</span>
+                </div>
+              )}
+            </For>
+          </div>
+        </div>
+      </Show>
+
+      {/* 底部发起按钮 */}
+      <div class="pt-2">
+        <Button
+          variant="primary"
+          class="w-full py-2.5 flex items-center justify-center gap-2 text-sm font-semibold shadow-glow cursor-pointer disabled:opacity-50"
+          disabled={selectedCount() === 0}
+          onClick={props.onStartReview}
+        >
+          <Icon name="code" class="size-4" />
+          <span>开始 AI 深度审查 ({selectedCount()} 个文件)</span>
+        </Button>
+      </div>
+    </div>
+  )
+}
