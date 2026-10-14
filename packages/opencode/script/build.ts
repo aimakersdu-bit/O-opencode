@@ -51,7 +51,6 @@ import { createEmbeddedPluginBundle } from "./generate-plugin-assets"
 
 const embeddedFileMap = skipEmbedWebUi ? null : await createEmbeddedWebUIBundle()
 const embeddedPluginMap = await createEmbeddedPluginBundle(path.resolve(dir, "../.."), dir)
-const treeSitterWorker = await Bun.file(fileURLToPath(import.meta.resolve("@opentui/core/parser.worker"))).text()
 
 const allTargets: {
   os: string
@@ -145,6 +144,18 @@ if (!skipInstall) {
   await $`bun install --os="*" --cpu="*" @parcel/watcher@${pkg.dependencies["@parcel/watcher"]}`
   await $`bun install --os="*" --cpu="*" @ff-labs/fff-bun@${pkg.dependencies["@ff-labs/fff-bun"]}`
 }
+
+const treeSitterWorker = await (async () => {
+  try {
+    return await Bun.file(fileURLToPath(import.meta.resolve("@opentui/core/parser.worker"))).text()
+  } catch {
+    const fallback = path.resolve(
+      dir,
+      "../../node_modules/.bun/@opentui+core@0.4.5+2240c214a0f33214/node_modules/@opentui/core/parser.worker.js",
+    )
+    return await Bun.file(fallback).text()
+  }
+})()
 for (const item of targets) {
   const name = [
     pkg.name,
