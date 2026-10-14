@@ -20,6 +20,7 @@ rmSync(path.join(packageDir, "out"), { recursive: true, force: true })
 rmSync(path.join(packageDir, "dist", "win-unpacked"), { recursive: true, force: true })
 rmSync(path.join(packageDir, "dist", "opencode-desktop-win-x64-sandbox.exe"), { force: true })
 rmSync(path.join(packageDir, "dist", "opencode-desktop-win-x64-sandbox.exe.blockmap"), { force: true })
+rmSync(path.join(packageDir, "resources", "opencode-cli"), { force: true })
 rmSync("/tmp/opencode-win-x86-64-sandbox-asar-check", { recursive: true, force: true })
 
 await $`bun run build`
