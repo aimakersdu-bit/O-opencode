@@ -28,6 +28,7 @@ rmSync(path.join(packageDir, "dist", "opencode-desktop-mac-x64.dmg"), { force: t
 rmSync(path.join(packageDir, "dist", "opencode-desktop-mac-x64.zip"), { force: true })
 rmSync(path.join(packageDir, "dist", "opencode-desktop-mac-x64.dmg.blockmap"), { force: true })
 rmSync(path.join(packageDir, "dist", "opencode-desktop-mac-x64.zip.blockmap"), { force: true })
+rmSync(path.join(packageDir, "resources", "opencode-cli.exe"), { force: true })
 rmSync("/tmp/opencode-mac-x64-asar-check", { recursive: true, force: true })
 
 const originalPackageJson = await Bun.file(packageJson).text()

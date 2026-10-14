@@ -101,7 +101,7 @@ const require = __cjs_mod__.createRequire(import.meta.url);
     publicDir: "../../../app/public",
     root: "src/renderer",
     build: {
-      sourcemap: true,
+      sourcemap: false,
       rollupOptions: {
         input: {
           main: "src/renderer/index.html",

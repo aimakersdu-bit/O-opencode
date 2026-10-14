@@ -129,8 +129,7 @@ export function loadLocaleDict(locale: Locale) {
 }
 
 function detectLocale(): Locale {
-  if (typeof navigator !== "object") return "en"
-  return detectDesktopNativeLocale(navigator.languages?.length ? navigator.languages : [navigator.language])
+  return "zh"
 }
 
 export function normalizeLocale(value: string): Locale {

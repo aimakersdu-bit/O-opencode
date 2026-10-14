@@ -157,6 +157,7 @@ const APP_IDS = {
 const getBase = (appId: string): Configuration => ({
   afterPack: signMacAdhoc,
   artifactName: isSandboxBuild ? "opencode-desktop-${os}-${arch}-sandbox.${ext}" : "opencode-desktop-${os}-${arch}.${ext}",
+  electronLanguages: ["zh-CN", "zh_CN", "zh-TW", "zh_TW", "zh"],
   directories: {
     output: "dist",
     buildResources: "resources",
@@ -168,6 +169,7 @@ const getBase = (appId: string): Configuration => ({
     "out/**/*",
     "resources/**/*",
     "!resources/opencode-cli*",
+    "!**/*.map",
     ...(targetPtyPackage
       ? ptyPackages.filter((name) => name !== targetPtyPackage).map((name) => `!node_modules/@lydell/${name}/**/*`)
       : []),
