@@ -25,9 +25,15 @@ export function useRefreshedModelPlatformModels<T extends ModelPlatformModel>(ba
 
   const refresh = async () => {
     if (platform.platform !== "desktop") return
-    const providers = normalizeProviderList((await serverSDK().client.provider.list()).data!)
-    const provider = providers.all.get(modelPlatformProviderID)
-    setRefreshed(provider ? Object.values(provider.models).map((item) => ({ ...item, provider }) as unknown as T) : undefined)
+    try {
+      const result = (await serverSDK().client.provider.list()).data
+      if (!result) return
+      const providers = normalizeProviderList(result)
+      const provider = providers.all.get(modelPlatformProviderID)
+      setRefreshed(provider ? Object.values(provider.models).map((item) => ({ ...item, provider }) as unknown as T) : undefined)
+    } catch (error) {
+      console.error("[model-platform] refresh failed", error)
+    }
   }
 
   return {

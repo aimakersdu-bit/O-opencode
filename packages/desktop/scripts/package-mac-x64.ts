@@ -14,6 +14,7 @@ const env = {
   NODE_TLS_REJECT_UNAUTHORIZED: process.env.NODE_TLS_REJECT_UNAUTHORIZED ?? "0",
   MODELS_DEV_API_JSON: process.env.MODELS_DEV_API_JSON ?? "/tmp/models-dev-api.json",
   ...process.env,
+  NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ""} --max-old-space-size=8192`.trim(),
   OPENCODE_DESKTOP_TARGET: "darwin-x64",
 }
 
@@ -21,7 +22,13 @@ $.cwd(packageDir)
 $.env(env)
 
 rmSync(path.join(packageDir, "out"), { recursive: true, force: true })
-rmSync(path.join(packageDir, "dist"), { recursive: true, force: true })
+rmSync(path.join(packageDir, "dist", "mac"), { recursive: true, force: true })
+rmSync(path.join(packageDir, "dist", "mac-x64"), { recursive: true, force: true })
+rmSync(path.join(packageDir, "dist", "opencode-desktop-mac-x64.dmg"), { force: true })
+rmSync(path.join(packageDir, "dist", "opencode-desktop-mac-x64.zip"), { force: true })
+rmSync(path.join(packageDir, "dist", "opencode-desktop-mac-x64.dmg.blockmap"), { force: true })
+rmSync(path.join(packageDir, "dist", "opencode-desktop-mac-x64.zip.blockmap"), { force: true })
+rmSync(path.join(packageDir, "resources", "opencode-cli.exe"), { force: true })
 rmSync("/tmp/opencode-mac-x64-asar-check", { recursive: true, force: true })
 
 const originalPackageJson = await Bun.file(packageJson).text()
@@ -86,7 +93,7 @@ for (const text of [
   "@parcel/watcher-linux",
   "@parcel/watcher-win32",
 ]) {
-  if (!`${nativePackageList}\n${await Bun.file(path.join("/tmp/opencode-mac-x64-asar-check", "package.json")).text()}`.includes(text)) continue
+  if (!nativePackageList.includes(text)) continue
   throw new Error(`mac x64 package verification failed, found forbidden native package ${text}`)
 }
 

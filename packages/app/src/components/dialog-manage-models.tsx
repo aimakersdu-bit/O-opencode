@@ -13,6 +13,9 @@ import { For, onMount, Show, type Component } from "solid-js"
 import { useLocal } from "@/context/local"
 import { popularProviders } from "@/hooks/use-providers"
 import { useLanguage } from "@/context/language"
+import { useDialog } from "@opencode-ai/ui/context/dialog"
+import { DialogConnectProvider } from "./dialog-connect-provider"
+import { decode64 } from "@/utils/base64"
 import { SettingsListV2 } from "./settings-v2/parts/list"
 import { SettingsRowV2 } from "./settings-v2/parts/row"
 import { useRefreshedModelPlatformModels } from "@/hooks/use-refreshed-model-platform-models"
@@ -27,6 +30,12 @@ export const DialogManageModels: Component = () => {
   onMount(() => {
     void refreshed.refresh()
   })
+  const dialog = useDialog()
+  const directory = () => decode64(local.slug())
+
+  const handleConnectProvider = () => {
+    void dialog.show(() => <DialogConnectProvider directory={directory} />)
+  }
   const providerRank = (id: string) => popularProviders.indexOf(id)
   const providerList = (providerID: string) => refreshed.list().filter((x) => x.provider.id === providerID)
   const providerVisible = (providerID: string) =>
@@ -112,6 +121,12 @@ export const DialogManageModelsV2: Component = () => {
   onMount(() => {
     void refreshed.refresh()
   })
+  const dialog = useDialog()
+  const directory = () => decode64(local.slug())
+
+  const handleConnectProvider = () => {
+    void dialog.show(() => <DialogConnectProvider directory={directory} />)
+  }
   const providerList = (providerID: string) => refreshed.list().filter((x) => x.provider.id === providerID)
   const providerVisible = (providerID: string) =>
     providerList(providerID).every((x) => local.model.visible({ modelID: x.id, providerID: x.provider.id }))
