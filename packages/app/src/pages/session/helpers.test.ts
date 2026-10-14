@@ -165,6 +165,26 @@ describe("createSessionTabs", () => {
       expect(result.closableTab()).toBeUndefined()
       dispose()
     })
+
+    createRoot((dispose) => {
+      const [state] = createStore({
+        active: "ocr",
+        all: [],
+      })
+      const tabs = createMemo(() => ({ active: () => state.active, all: () => state.all }))
+      const result = createSessionTabs({
+        tabs,
+        pathFromTab: () => undefined,
+        normalizeTab: (tab) => tab,
+        review: () => false,
+        hasReview: () => false,
+      })
+
+      expect(result.activeTab()).toBe("ocr")
+      expect(result.activeFileTab()).toBeUndefined()
+      expect(result.closableTab()).toBeUndefined()
+      dispose()
+    })
   })
 
   test("exposes the Open File tab without treating it as a file tab", () => {

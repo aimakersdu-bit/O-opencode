@@ -146,7 +146,7 @@ export function SessionHeader() {
   const settings = useSettings()
   const sync = useSync()
   const terminal = useTerminal()
-  const { params, view } = useSessionLayout()
+  const { params, tabs, view } = useSessionLayout()
 
   const projectDirectory = createMemo(() => decode64(params.dir) ?? "")
   const project = createMemo(() => {
@@ -470,6 +470,7 @@ export function SessionHeader() {
                             if (!view().reviewPanel.opened()) {
                               view().reviewPanel.open()
                             }
+                            tabs().setActive("ocr")
                           }}
                           aria-label="打开 OCR 代码审查控制台"
                         >
