@@ -23,8 +23,41 @@ rmSync(path.join(packageDir, "dist", "opencode-desktop-win-x64-sandbox.exe.block
 rmSync(path.join(packageDir, "resources", "opencode-cli"), { force: true })
 rmSync("/tmp/opencode-win-x86-64-sandbox-asar-check", { recursive: true, force: true })
 
-await $`bun run build`
-await $`bun run package:win -- --x64`
+const packageJson = path.join(packageDir, "package.json")
+const patchedDependencyPackageJsons = [
+  path.join(rootDir, "node_modules/.bun/msgpackr-extract@3.0.4/node_modules/msgpackr-extract/package.json"),
+  path.join(rootDir, "node_modules/.bun/msgpackr-extract@3.0.3/node_modules/msgpackr-extract/package.json"),
+]
+
+const originalPackageJson = await Bun.file(packageJson).text()
+const originalDependencyPackageJsons = await Promise.all(
+  patchedDependencyPackageJsons.filter(existsSync).map(async (file) => ({
+    file,
+    source: await Bun.file(file).text(),
+  })),
+)
+
+try {
+  const manifest = JSON.parse(originalPackageJson)
+  manifest.optionalDependencies = {
+    "@lydell/node-pty-win32-x64": "1.2.0-beta.12",
+    "@parcel/watcher-win32-x64": "2.5.1",
+  }
+  await Bun.write(packageJson, `${JSON.stringify(manifest, null, 2)}\n`)
+  for (const entry of originalDependencyPackageJsons) {
+    const manifest = JSON.parse(entry.source)
+    manifest.optionalDependencies = Object.fromEntries(
+      Object.entries(manifest.optionalDependencies ?? {}).filter(([name]) => name.includes("win32-x64")),
+    )
+    await Bun.write(entry.file, `${JSON.stringify(manifest, null, 2)}\n`)
+  }
+
+  await $`bun run build`
+  await $`bun run package:win -- --x64`
+} finally {
+  await Bun.write(packageJson, originalPackageJson)
+  await Promise.all(originalDependencyPackageJsons.map((entry) => Bun.write(entry.file, entry.source)))
+}
 
 const asar = path.join(packageDir, "dist", "win-unpacked", "resources", "app.asar")
 if (!existsSync(asar)) throw new Error(`Missing packaged app.asar: ${asar}`)
