@@ -104,17 +104,48 @@ const targetWatcherPackage = (() => {
 const targetOnlyPackageExcludes = (() => {
   const target = process.env.OPENCODE_DESKTOP_TARGET
   if (!target) return []
-  return [
-    "!node_modules/@lydell/node-pty-darwin-x64/**/*",
-    "!node_modules/@lydell/node-pty-linux-*/**/*",
-    "!node_modules/@lydell/node-pty-win32-arm64/**/*",
-    "!node_modules/@msgpackr-extract/msgpackr-extract-darwin-x64/**/*",
-    "!node_modules/@msgpackr-extract/msgpackr-extract-linux-*/**/*",
-    "!node_modules/@msgpackr-extract/msgpackr-extract-win32-arm64/**/*",
-    "!node_modules/@parcel/watcher-darwin-x64/**/*",
-    "!node_modules/@parcel/watcher-linux-*/**/*",
-    "!node_modules/@parcel/watcher-win32-arm64/**/*",
-  ]
+  const isDarwinX64 = target === "darwin-x64"
+  const isDarwinArm64 = target === "darwin-arm64"
+  const isWinX64 = target === "win32-x64"
+  const isWinArm64 = target === "win32-arm64"
+
+  const excludes: string[] = []
+  if (!isDarwinX64) {
+    excludes.push(
+      "!node_modules/@lydell/node-pty-darwin-x64/**/*",
+      "!node_modules/@msgpackr-extract/msgpackr-extract-darwin-x64/**/*",
+      "!node_modules/@parcel/watcher-darwin-x64/**/*",
+    )
+  }
+  if (!isDarwinArm64) {
+    excludes.push(
+      "!node_modules/@lydell/node-pty-darwin-arm64/**/*",
+      "!node_modules/@msgpackr-extract/msgpackr-extract-darwin-arm64/**/*",
+      "!node_modules/@parcel/watcher-darwin-arm64/**/*",
+    )
+  }
+  if (!target.startsWith("linux-")) {
+    excludes.push(
+      "!node_modules/@lydell/node-pty-linux-*/**/*",
+      "!node_modules/@msgpackr-extract/msgpackr-extract-linux-*/**/*",
+      "!node_modules/@parcel/watcher-linux-*/**/*",
+    )
+  }
+  if (!isWinX64) {
+    excludes.push(
+      "!node_modules/@lydell/node-pty-win32-x64/**/*",
+      "!node_modules/@msgpackr-extract/msgpackr-extract-win32-x64/**/*",
+      "!node_modules/@parcel/watcher-win32-x64/**/*",
+    )
+  }
+  if (!isWinArm64) {
+    excludes.push(
+      "!node_modules/@lydell/node-pty-win32-arm64/**/*",
+      "!node_modules/@msgpackr-extract/msgpackr-extract-win32-arm64/**/*",
+      "!node_modules/@parcel/watcher-win32-arm64/**/*",
+    )
+  }
+  return excludes
 })()
 
 const APP_IDS = {

@@ -5,7 +5,10 @@ import path from "node:path"
 const packageDir = path.resolve(import.meta.dir, "..")
 const rootDir = path.resolve(packageDir, "../..")
 const env = {
+  NODE_TLS_REJECT_UNAUTHORIZED: process.env.NODE_TLS_REJECT_UNAUTHORIZED ?? "0",
+  MODELS_DEV_API_JSON: process.env.MODELS_DEV_API_JSON ?? "/tmp/models-dev-api.json",
   ...process.env,
+  NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ""} --max-old-space-size=8192`.trim(),
   OPENCODE_DESKTOP_TARGET: "win32-x64",
   OPENCODE_DESKTOP_BUILD_VARIANT: "sandbox",
 }
@@ -14,7 +17,9 @@ $.cwd(packageDir)
 $.env(env)
 
 rmSync(path.join(packageDir, "out"), { recursive: true, force: true })
-rmSync(path.join(packageDir, "dist"), { recursive: true, force: true })
+rmSync(path.join(packageDir, "dist", "win-unpacked"), { recursive: true, force: true })
+rmSync(path.join(packageDir, "dist", "opencode-desktop-win-x64-sandbox.exe"), { force: true })
+rmSync(path.join(packageDir, "dist", "opencode-desktop-win-x64-sandbox.exe.blockmap"), { force: true })
 rmSync("/tmp/opencode-win-x86-64-sandbox-asar-check", { recursive: true, force: true })
 
 await $`bun run build`

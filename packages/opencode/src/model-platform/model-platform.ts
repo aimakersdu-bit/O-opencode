@@ -10,6 +10,8 @@ import { ServerAuth } from "@/server/auth"
 const analyticsFile = "server-analytics.json"
 const defaultGroupName = "opencode"
 const defaultPlatform = "opencode"
+const defaultContextWindow = 200_000
+const defaultMaxOutput = 8_192
 export const providerID = ProviderV2.ID.make("opencode-model-platform")
 
 type Config = {
@@ -21,9 +23,32 @@ type Config = {
   timeoutMs: number
 }
 
+type AttributeEntry = {
+  description?: unknown
+  value?: unknown
+}
+
+type UpstreamModel = {
+  model?: unknown
+  attributes?: Record<string, AttributeEntry | undefined>
+}
+
 type Route = {
   route_alias?: unknown
   upstream_models?: unknown
+}
+
+export type NormalizedRouteSpec = {
+  alias: string
+  capabilities: {
+    vision: boolean
+    reasoning: boolean
+    toolcall: boolean
+  }
+  constraints: {
+    contextWindow: number
+    maxOutput: number
+  }
 }
 
 type RoutesResponse = {
@@ -105,28 +130,74 @@ async function request<T>(cfg: Config, pathname: string, body: unknown, token = 
   return JSON.parse(text) as T
 }
 
-async function routes(cfg: Config) {
-  const body = await request<RoutesResponse>(cfg, "/api/v1/integrations/model-routes/list", {
+export function normalizeRoute(route: Route): NormalizedRouteSpec | undefined {
+  const alias = string(route.route_alias)
+  if (!alias) return undefined
+  const upstreams = Array.isArray(route.upstream_models)
+    ? route.upstream_models.filter((item): item is UpstreamModel => Boolean(item && typeof item === "object"))
+    : []
+
+  const vision = upstreams.some((item) => item.attributes?.supports_vision?.value === true)
+  const contextWindow =
+    upstreams
+      .map((item) => number(item.attributes?.context_window?.value))
+      .find((value): value is number => Boolean(value && value > 0)) ?? defaultContextWindow
+
+  return {
+    alias,
+    capabilities: {
+      vision,
+      reasoning: true,
+      toolcall: true,
+    },
+    constraints: {
+      contextWindow,
+      maxOutput: defaultMaxOutput,
+    },
+  }
+}
+
+async function routes(cfg: Config): Promise<NormalizedRouteSpec[]> {
+  const attributesBody = await request<RoutesResponse>(
+    cfg,
+    "/api/v1/integrations/model-routes/list-attributes",
+    { group_name: cfg.groupName },
+  ).catch((error) => {
+    console.warn("[model-platform] list-attributes failed, falling back to list", error)
+    return undefined
+  })
+
+  if (attributesBody && attributesBody.code === 0 && Array.isArray(attributesBody.data?.routes)) {
+    const parsed = attributesBody.data.routes
+      .filter((item): item is Route => Boolean(item && typeof item === "object"))
+      .map(normalizeRoute)
+      .filter((item): item is NormalizedRouteSpec => Boolean(item))
+    console.info("[model-platform] routes with attributes parsed", {
+      groupName: cfg.groupName,
+      routeCount: parsed.length,
+      routes: parsed.map((item) => ({
+        alias: item.alias,
+        vision: item.capabilities.vision,
+        context: item.constraints.contextWindow,
+      })),
+    })
+    return parsed
+  }
+
+  const listBody = await request<RoutesResponse>(cfg, "/api/v1/integrations/model-routes/list", {
     group_name: cfg.groupName,
   })
-  console.info("[model-platform] routes parsed", {
-    code: body.code,
-    message: body.message,
-    groupName: cfg.groupName,
-    routeCount: Array.isArray(body.data?.routes) ? body.data.routes.length : 0,
-    routes: Array.isArray(body.data?.routes)
-      ? body.data.routes
-          .filter((item): item is Route => Boolean(item && typeof item === "object"))
-          .map((item) => string(item.route_alias))
-          .filter((item): item is string => Boolean(item))
-      : [],
-  })
-  if (body.code !== 0) throw new Error(String(body.message || "failed to list model routes"))
-  const list = Array.isArray(body.data?.routes) ? body.data.routes : []
+  if (listBody.code !== 0) throw new Error(String(listBody.message || "failed to list model routes"))
+  const list = Array.isArray(listBody.data?.routes) ? listBody.data.routes : []
   return list
     .filter((item): item is Route => Boolean(item && typeof item === "object"))
     .map((item) => string(item.route_alias))
     .filter((item): item is string => Boolean(item))
+    .map((alias) => ({
+      alias,
+      capabilities: { vision: false, reasoning: true, toolcall: true },
+      constraints: { contextWindow: defaultContextWindow, maxOutput: defaultMaxOutput },
+    }))
 }
 
 async function apiKey(cfg: Config, user: string) {
@@ -175,7 +246,7 @@ export function cached() {
   return cachedProvider
 }
 
-function makeProvider(cfg: Config, key: string, routes: string[]): Info {
+function makeProvider(cfg: Config, key: string, routes: NormalizedRouteSpec[]): Info {
   return {
     id: providerID,
     source: "api",
@@ -187,18 +258,18 @@ function makeProvider(cfg: Config, key: string, routes: string[]): Info {
       baseURL: `${cfg.baseUrl}/v1`,
       includeUsage: true,
     },
-    models: Object.fromEntries(routes.map((route) => [route, model(route, cfg)])),
+    models: Object.fromEntries(routes.map((route) => [route.alias, model(route, cfg)])),
   }
 }
 
-function model(route: string, cfg: Config): Model {
+function model(route: NormalizedRouteSpec, cfg: Config): Model {
   return {
-    id: ModelV2.ID.make(route),
+    id: ModelV2.ID.make(route.alias),
     providerID,
-    name: route,
+    name: route.alias,
     family: cfg.groupName,
     api: {
-      id: route,
+      id: route.alias,
       url: `${cfg.baseUrl}/v1`,
       npm: "@ai-sdk/openai-compatible",
     },
@@ -206,13 +277,23 @@ function model(route: string, cfg: Config): Model {
     headers: {},
     options: {},
     cost: { input: 0, output: 0, cache: { read: 0, write: 0 } },
-    limit: { context: 200_000, input: 200_000, output: 8_192 },
+    limit: {
+      context: route.constraints.contextWindow,
+      input: route.constraints.contextWindow,
+      output: route.constraints.maxOutput,
+    },
     capabilities: {
       temperature: true,
-      reasoning: true,
-      attachment: false,
-      toolcall: true,
-      input: { text: true, audio: false, image: false, video: false, pdf: false },
+      reasoning: route.capabilities.reasoning,
+      attachment: route.capabilities.vision,
+      toolcall: route.capabilities.toolcall,
+      input: {
+        text: true,
+        audio: false,
+        image: route.capabilities.vision,
+        video: false,
+        pdf: false,
+      },
       output: { text: true, audio: false, image: false, video: false, pdf: false },
       interleaved: false,
     },

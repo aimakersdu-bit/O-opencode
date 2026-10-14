@@ -129,6 +129,49 @@ Bun.serve({
       })
     }
 
+    if (url.pathname === "/api/v1/integrations/model-routes/list-attributes" && request.method === "POST") {
+      if (bearer(request) !== accessToken) return unauthorized()
+      const input = await body(request)
+      const groupName = typeof input?.group_name === "string" && input.group_name ? input.group_name : "opencode"
+      console.log(
+        `mock model routes list-attributes user=${ldapUsername} group=${groupName} routes=${routes.join(",")}`,
+      )
+      return json({
+        code: 0,
+        message: "success",
+        data: {
+          group_name: groupName,
+          routes: routes.map((route, idx) => {
+            let attributes: Record<string, { description: string; value: unknown }> = {}
+            if (idx === 0) {
+              attributes = {
+                context_window: { description: "上下文窗口", value: 200000 },
+                supports_vision: { description: "是否支持视觉输入", value: true },
+              }
+            } else if (idx === 1) {
+              attributes = {
+                context_window: { description: "上下文窗口", value: 128000 },
+                supports_vision: { description: "是否支持视觉输入", value: false },
+              }
+            }
+            return {
+              route_alias: route,
+              upstream_models: [
+                {
+                  model: `${route}-primary`,
+                  attributes,
+                },
+                {
+                  model: `${route}-secondary`,
+                  attributes: {},
+                },
+              ],
+            }
+          }),
+        },
+      })
+    }
+
     if (url.pathname === "/api/v1/integrations/api-keys/getOrCreate" && request.method === "POST") {
       if (bearer(request) !== accessToken) return unauthorized()
       const input = await body(request)
