@@ -164,13 +164,27 @@ export function resumeStreamAfterPageShow(event: PageTransitionEvent, start: () 
   start()
 }
 
+export type AuthUser = { username: string; displayName?: string; type: string }
+export type AuthStatus =
+  | { status: "checking" }
+  | { status: "required"; error?: string }
+  | { status: "authenticated"; user?: AuthUser; expiresAt?: number }
+
+export type ServerAuth = {
+  status: Accessor<AuthStatus>
+  login: (username: string, password: string) => Promise<boolean>
+  logout: () => Promise<void>
+}
+
 type ServerEventEmitter = ReturnType<typeof createGlobalEmitter<{ [key: string]: ServerEvent }>>
-type ServerSDKBase = {
+export type ServerSDKBase = {
   server: ServerConnection.Any
   scope: ServerScope
   protocol: Promise<ServerProtocol>
   protocolKind: Accessor<ServerProtocol | undefined>
   url: string
+  credentialKey: string
+  auth: ServerAuth
   client: ReturnType<typeof createSdkForServer>
   api: CompatibleApi
   currentApi: ServerApi
@@ -192,12 +206,7 @@ function createServerSdkContextBase(server: ServerConnection.Any, scope: ServerS
   const authStorageKey = `opencode.auth:${server.http.url}`
   const storedAuthToken = () => sessionStorage.getItem(authStorageKey) ?? undefined
   const [authToken, setAuthToken] = createSignal<string | undefined>(storedAuthToken())
-  type AuthUser = { username: string; displayName?: string; type: string }
-  const [auth, setAuth] = createSignal<
-    | { status: "checking" }
-    | { status: "required"; error?: string }
-    | { status: "authenticated"; user?: AuthUser; expiresAt?: number }
-  >({ status: "checking" })
+  const [auth, setAuth] = createSignal<AuthStatus>({ status: "checking" })
   const [sessionTtl, setSessionTtl] = createSignal(0)
   const [activeRequests, setActiveRequests] = createSignal(0)
   const [busySessions, setBusySessions] = createSignal(0)
@@ -638,6 +647,12 @@ function createDirSdkContext(directory: string, serverSDK: ServerSDKBase) {
     event: emitter,
     get url() {
       return serverSDK.url
+    },
+    get credentialKey() {
+      return serverSDK.credentialKey
+    },
+    get auth() {
+      return serverSDK.auth
     },
     createClient(opts: Parameters<typeof serverSDK.createClient>[0]) {
       return serverSDK.createClient(opts)
