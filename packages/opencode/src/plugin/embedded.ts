@@ -4,6 +4,7 @@ import { FSUtil } from "@opencode-ai/core/fs-util"
 
 export namespace EmbeddedPlugin {
   async function loadAssets(): Promise<Record<string, string> | null> {
+    // @ts-expect-error - generated file at build time
     const mod = await import("opencode-plugin-asset.gen.ts").catch(() => null)
     if (!mod) return null
     return (mod.default ?? mod) as Record<string, string>

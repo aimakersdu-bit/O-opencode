@@ -17,6 +17,7 @@ import { CurrentWorkingDirectory } from "./tui-cwd"
 import { ConfigPlugin } from "@/config/plugin"
 import { TuiKeybind } from "@opencode-ai/tui/config/keybind"
 import { InstallationLocal, InstallationVersion } from "@opencode-ai/core/installation/version"
+import { EmbeddedPlugin } from "@/plugin/embedded"
 import { makeRuntime } from "@opencode-ai/core/effect/runtime"
 import { Filesystem } from "@/util/filesystem"
 import { ConfigVariable } from "@/config/variable"
@@ -234,16 +235,11 @@ const layer = Layer.effect(
     const deps = yield* Effect.forEach(
       data.dirs,
       (dir) =>
-        npm
-          .install(dir, {
-            add: [
-              {
-                name: "@opencode-ai/plugin",
-                version: InstallationLocal ? undefined : InstallationVersion,
-              },
-            ],
-          })
-          .pipe(Effect.forkScoped),
+        EmbeddedPlugin.unpackTo(dir).pipe(
+          Effect.ignore(),
+          Effect.asVoid,
+          Effect.forkScoped,
+        ),
       {
         concurrency: "unbounded",
       },
