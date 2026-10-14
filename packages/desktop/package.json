@@ -20,6 +20,9 @@
     "package:mac": "bun ./scripts/package-mac-arm64.ts",
     "package:mac:x64": "bun ./scripts/package-mac-x64.ts",
     "package:win": "electron-builder --win --config electron-builder.config.ts",
+    "package:win:sandbox:x64": "bun ./scripts/package-win-x86-64-sandbox.ts",
+    "package:win:sandbox:x86-64": "bun ./scripts/package-win-x86-64-sandbox.ts",
+    "package:win:sandbox:arm64": "bun ./scripts/package-win-arm64-sandbox.ts",
     "package:linux": "electron-builder --linux --config electron-builder.config.ts",
     "native:build": "bun install --cwd native"
   },
