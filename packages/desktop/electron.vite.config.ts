@@ -75,6 +75,16 @@ const require = __cjs_mod__.createRequire(import.meta.url);
         },
       },
       {
+        name: "opencode:virtual-plugin-asset",
+        enforce: "pre",
+        resolveId(id) {
+          if (id === "opencode-plugin-asset.gen.ts") return "\0virtual:opencode-plugin-asset"
+        },
+        load(id) {
+          if (id === "\0virtual:opencode-plugin-asset") return "export default {};"
+        },
+      },
+      {
         name: "opencode:copy-server-assets",
         async writeBundle() {
           for (const l of await fs.readdir(OPENCODE_SERVER_DIST)) {
