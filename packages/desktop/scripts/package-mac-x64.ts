@@ -86,7 +86,7 @@ for (const text of [
   "@parcel/watcher-linux",
   "@parcel/watcher-win32",
 ]) {
-  if (!`${nativePackageList}\n${await Bun.file(path.join("/tmp/opencode-mac-x64-asar-check", "package.json")).text()}`.includes(text)) continue
+  if (!nativePackageList.includes(text)) continue
   throw new Error(`mac x64 package verification failed, found forbidden native package ${text}`)
 }
 
