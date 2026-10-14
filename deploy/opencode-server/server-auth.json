@@ -2,7 +2,7 @@
   "type": "ldap",
   "remoteLdap": {
     "enabled": true,
-    "endpoint": "http://codegen-up.qa.bx:8091/api/opencode/auth/ldap-login",
+    "endpoint": "http://codegen-up.qa.bx:8092/api/opencode/auth/ldap-login",
     "timeout": 5000
   },
   "localAdmin": {

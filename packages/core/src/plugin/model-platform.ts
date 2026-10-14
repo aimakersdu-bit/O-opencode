@@ -176,7 +176,6 @@ async function request<T>(cfg: Config, pathname: string, body: unknown, token = 
     url,
     body,
     hasToken: Boolean(token),
-    tokenPrefix: prefix(token),
   })
   const response = await fetch(url, {
     method: "POST",

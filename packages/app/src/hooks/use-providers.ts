@@ -50,6 +50,7 @@ export function useProviders(directory?: Accessor<string | undefined>) {
       platform.platform,
     )
   }
+
   return {
     all: () => providers().all,
     default: () => providers().default,
@@ -71,7 +72,7 @@ export function useProviders(directory?: Accessor<string | undefined>) {
     },
     paid: () => {
       const connected = new Set(providers().connected)
-      return [
+      const paid = [
         ...Iterable.filter(
           providers().all,
           ([id]) =>
@@ -79,6 +80,7 @@ export function useProviders(directory?: Accessor<string | undefined>) {
             (id !== "opencode" || Object.values(providers().all.get(id)?.models ?? {}).some((m) => m.cost?.input)),
         ),
       ]
+      return paid
     },
   }
 }

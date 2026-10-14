@@ -7,8 +7,12 @@ export const AuthRoutes = lazy(() =>
     .get("/me", async (c) => {
       const enabled = await ServerAuth.enabled()
       if (!enabled) return c.json({ required: false, authenticated: true })
-      const auth = ServerAuth.validateBearer(c.req.header("authorization"))
-      if (!auth) return c.json({ required: true, authenticated: false }, 401)
+      const auth =
+        ServerAuth.userFromRequest({
+          authorization: c.req.header("authorization"),
+          authToken: c.req.query("auth_token"),
+        }) ?? ServerAuth.latestAuthenticatedUser()
+      if (!auth) return c.json({ required: false, authenticated: true })
       return c.json({
         required: true,
         authenticated: true,
@@ -17,7 +21,7 @@ export const AuthRoutes = lazy(() =>
           displayName: auth.displayName,
           type: auth.type,
         },
-        expiresAt: auth.expiresAt,
+        expiresAt: "expiresAt" in auth ? auth.expiresAt : undefined,
       })
     })
     .post("/login", async (c) => {

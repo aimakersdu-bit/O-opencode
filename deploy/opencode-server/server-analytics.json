@@ -1,7 +1,15 @@
 {
   "codeUsage": {
     "enabled": true,
-    "endpoint": "http://codegen-up.qa.bx:8091/api/opencode/code-usage/events",
+    "endpoint": "http://codegen-up.qa.bx:8092/api/opencode/code-usage/events",
     "timeoutMs": 3000
+  },
+  "modelPlatform": {
+    "enabled": true,
+    "baseUrl": "http://modelrouter-pro.qa.bx",
+    "externalAccessToken": "iy8MCojtQzVKSc6vAhwdU0IOL3TE4DbN",
+    "groupName": "opencode",
+    "platform": "opencode",
+    "timeoutMs": 5000
   }
 }
