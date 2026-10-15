@@ -62,6 +62,10 @@ export interface PreviewOptions {
   background?: string
   backgroundFile?: string
   maxGitProcs?: number
+  model?: string
+  provider?: string
+  effort?: string
+  audience?: string
 }
 
 export interface RuleOptions {

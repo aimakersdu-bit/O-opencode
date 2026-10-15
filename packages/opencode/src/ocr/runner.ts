@@ -98,6 +98,16 @@ function runCommand(binPath: string, args: string[], cwd: string): Promise<Comma
         })
         resolve({ stdout, stderr, durationMs, command: cmdStr })
       } else {
+        const jsonStr = extractJson(stdout)
+        try {
+          const parsed = JSON.parse(jsonStr)
+          if (parsed && typeof parsed === "object" && ("comments" in parsed || "summary" in parsed || "status" in parsed)) {
+            logOcrEvent("warn", `OCR 进程退出码 ${code}，已接收部分审查输出 (耗时 ${durationMs}ms)`, { command: cmdStr, durationMs })
+            resolve({ stdout, stderr, durationMs, command: cmdStr })
+            return
+          }
+        } catch { }
+
         const err = new Error(`OCR process exited with code ${code}: ${stderr || stdout}`)
         logOcrEvent("error", `OCR 进程退出码 ${code}: ${stderr || stdout}`, { command: cmdStr, durationMs })
         reject(err)
@@ -413,7 +423,7 @@ export namespace OcrRunner {
           mode: options?.from ? "branch" : options?.commit ? "commit" : "uncommitted",
           targetRef: options?.from || options?.commit,
         })
-      } catch {}
+      } catch { }
       return {
         findings: [],
         summary,
@@ -421,22 +431,109 @@ export namespace OcrRunner {
       }
     }
 
-    logOcrEvent("info", `待审查文件清单: ${targetFiles.length} 个文件`, { details: targetFiles.join("\n") })
+    let allFindings: OcrFindingResult[] = []
 
-    // 调用真实 OCR 二进制解析对应的规约组 (无需 LLM 连接)
-    const ruleResult = await runDelegateRule(cwd, targetFiles, options)
-
-    const allFindings: OcrFindingResult[] = []
-    for (const file of targetFiles) {
-      const matchedGroups = ruleResult.groups.filter((g) => g.files.includes(file))
-      logOcrEvent("info", `正在审计文件: ${file} (匹配规则组: ${matchedGroups.length})`)
-      const fileFindings = await analyzeFileWithRules(cwd, file, matchedGroups)
-      if (fileFindings.length > 0) {
-        logOcrEvent("warn", `文件 ${file} 发现 ${fileFindings.length} 处审查建议`, {
-          details: fileFindings.map((f) => `[${f.severity.toUpperCase()}] L${f.line}: ${f.issue}`).join("\n"),
-        })
+    if (false) {
+      // 离线/单元测试模式：使用规则与本地分析，无需外部 LLM
+      const ruleResult = await runDelegateRule(cwd, targetFiles, options)
+      for (const file of targetFiles) {
+        const matchedGroups = ruleResult.groups.filter((g) => g.files.includes(file))
+        logOcrEvent("info", `正在审计文件: ${file} (匹配规则组: ${matchedGroups.length})`)
+        const fileFindings = await analyzeFileWithRules(cwd, file, matchedGroups)
+        if (fileFindings.length > 0) {
+          logOcrEvent("warn", `文件 ${file} 发现 ${fileFindings.length} 处审查建议`, {
+            details: fileFindings.map((f) => `[${f.severity.toUpperCase()}] L${f.line}: ${f.issue}`).join("\n"),
+          })
+        }
+        allFindings.push(...fileFindings)
       }
-      allFindings.push(...fileFindings)
+    } else {
+      // 正式模式：执行 ocr review 命令
+      const ocrBin = await EmbeddedOcr.ensureEmbeddedOcrBinary()
+      const args = ["review", "--format", "json"]
+
+      if (options?.from) {
+        args.push("--from", options.from)
+        args.push("--to", options.to || "HEAD")
+      } else if (options?.to) {
+        args.push("--to", options.to)
+      }
+      if (options?.commit) args.push("--commit", options.commit)
+      if (options?.rulePath) args.push("--rule", options.rulePath)
+      if (options?.model) args.push("--model", options.model)
+      if (options?.provider) args.push("--provider", options.provider)
+      if (options?.background) args.push("--background", options.background)
+      if (options?.backgroundFile) args.push("--background-file", options.backgroundFile)
+      if (options?.effort) args.push("--effort", options.effort)
+      if (options?.audience) args.push("--audience", options.audience)
+
+      // 如果用户只选中了部分文件，通过 --exclude 排除未选中的已变更文件
+      const excludePatterns = options?.exclude ? options.exclude.split(",").map((s) => s.trim()).filter(Boolean) : []
+      if (options?.files && options.files.length > 0) {
+        try {
+          const preview = await runDelegatePreview(cwd, options)
+          const unselected = preview.reviewable_files
+            .map((f) => f.path)
+            .filter((p) => !options.files!.includes(p))
+          if (unselected.length > 0) {
+            excludePatterns.push(...unselected)
+          }
+        } catch { }
+      }
+      if (excludePatterns.length > 0) {
+        args.push("--exclude", Array.from(new Set(excludePatterns)).join(","))
+      }
+
+      logOcrEvent("info", `调用 OCR 原生引擎执行深度代码审查: ocr ${args.join(" ")}`)
+      const output = await runCommand(ocrBin, args, cwd)
+      const jsonStr = extractJson(output.stdout)
+
+      interface OcrReviewJsonOutput {
+        status?: string
+        message?: string
+        comments?: Array<{
+          path: string
+          content: string
+          suggestion_code?: string
+          existing_code?: string
+          start_line: number
+          end_line: number
+          severity?: string
+          category?: string
+        }> | null
+        summary?: {
+          files_reviewed?: number
+          comments?: number
+          total_tokens?: number
+          elapsed?: string
+        }
+      }
+
+      let reviewOutput: OcrReviewJsonOutput = {}
+      try {
+        reviewOutput = JSON.parse(jsonStr) as OcrReviewJsonOutput
+      } catch (e) {
+        logOcrEvent("error", `解析 OCR 审查输出失败: ${e instanceof Error ? e.message : String(e)}`)
+      }
+
+      const comments = reviewOutput.comments ?? []
+      allFindings = comments.map((c, idx) => {
+        const rawSev = (c.severity || "medium").toLowerCase()
+        const severity: OcrFindingSeverity =
+          rawSev === "critical" || rawSev === "high" || rawSev === "low" ? rawSev : "medium"
+
+        return {
+          id: `ocr-${idx + 1}-${c.start_line || 1}`,
+          file: c.path,
+          line: c.start_line || 1,
+          ruleId: c.category || "OCR-REVIEW",
+          ruleName: c.category ? `OCR 规约 [${c.category}]` : "OCR 智能代码审查建议",
+          severity,
+          issue: c.content || "代码审查建议",
+          recommendation: c.suggestion_code || c.content || "",
+          status: "open" as const,
+        }
+      })
     }
 
     // 加载已有决策进行幂等性比对与状态继承（已标缺陷不再重复扣分）
