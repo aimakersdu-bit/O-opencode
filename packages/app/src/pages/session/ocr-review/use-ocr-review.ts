@@ -1,7 +1,8 @@
 import { createEffect, onMount } from "solid-js"
 import { useSDK } from "@/context/sdk"
+import { useSync } from "@/context/sync"
 import { createOcrReviewStore } from "./ocr-review-store"
-import type { OcrFinding, OcrReviewableFile, OcrRuleGroup } from "./types"
+import type { OcrFinding, OcrReviewableFile, OcrRuleGroup, OcrReviewMode } from "./types"
 
 export interface UseOcrReviewProps {
   sessionID: () => string
@@ -12,6 +13,7 @@ export interface UseOcrReviewProps {
 export function useOcrReview(props: UseOcrReviewProps) {
   const store = createOcrReviewStore()
   const sdk = useSDK()
+  const sync = useSync()
 
   const syncFilesFromDiffs = () => {
     const rawDiffs = props.diffs()
@@ -27,17 +29,12 @@ export function useOcrReview(props: UseOcrReviewProps) {
     store.setFiles(files)
   }
 
-  const loadBranchInfo = async () => {
-    try {
-      const vcsInfo = await sdk()
-        .api.vcs.get({ location: { directory: sdk().directory } })
-        .then((r) => r.data)
-        .catch(() => null)
-      if (vcsInfo) {
-        store.setBranchInfo(vcsInfo.branch, vcsInfo.default_branch)
-      }
-    } catch {}
-  }
+  createEffect(() => {
+    const vcs = sync().data.vcs
+    if (vcs) {
+      store.setBranchInfo(vcs.branch, vcs.default_branch)
+    }
+  })
 
   const loadModeFiles = async (customRefOverride?: string) => {
     const mode = store.state.mode
@@ -120,14 +117,19 @@ export function useOcrReview(props: UseOcrReviewProps) {
 
   const changeMode = (mode: OcrReviewMode, customRef?: string) => {
     store.setMode(mode)
+    let targetRef = customRef
     if (customRef !== undefined) {
       store.setCustomRef(customRef)
-    } else if (mode === "branch" && !store.state.customRef) {
-      store.setCustomRef(store.state.defaultBranch || "dev")
-    } else if (mode === "commit" && !store.state.customRef) {
-      store.setCustomRef("HEAD~1")
+    } else if (mode === "branch") {
+      targetRef = store.state.defaultBranch || "dev"
+      store.setCustomRef(targetRef)
+    } else if (mode === "commit") {
+      targetRef = "HEAD~1"
+      store.setCustomRef(targetRef)
+    } else {
+      store.setCustomRef(undefined)
     }
-    void loadModeFiles(customRef)
+    void loadModeFiles(targetRef)
   }
 
   const loadRules = async () => {
@@ -182,8 +184,12 @@ export function useOcrReview(props: UseOcrReviewProps) {
   }
 
   onMount(() => {
-    void loadBranchInfo().then(() => loadModeFiles())
-    loadRules()
+    const vcs = sync().data.vcs
+    if (vcs) {
+      store.setBranchInfo(vcs.branch, vcs.default_branch)
+    }
+    void loadModeFiles()
+    void loadRules()
   })
 
   const startReview = async () => {
@@ -294,7 +300,6 @@ export function useOcrReview(props: UseOcrReviewProps) {
     syncFilesFromDiffs,
     loadModeFiles,
     changeMode,
-    loadBranchInfo,
     loadRules,
   }
 }

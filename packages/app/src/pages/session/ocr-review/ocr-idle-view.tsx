@@ -1,6 +1,7 @@
 import { For, Show, type JSX } from "solid-js"
 import { Button } from "@opencode-ai/ui/button"
 import { Icon } from "@opencode-ai/ui/icon"
+import { Spinner } from "@opencode-ai/ui/spinner"
 import type { OcrReviewStore } from "./ocr-review-store"
 import type { OcrReviewMode } from "./types"
 
@@ -83,7 +84,7 @@ export function OcrIdleView(props: OcrIdleViewProps) {
                 onKeyDown={(e) => {
                   if (e.key === "Enter") {
                     e.preventDefault()
-                    props.onReload?.()
+                    props.onReload?.(props.store.state.customRef)
                   }
                 }}
                 placeholder="例如: dev, main, master, origin/dev"
@@ -91,7 +92,7 @@ export function OcrIdleView(props: OcrIdleViewProps) {
               />
               <button
                 type="button"
-                onClick={() => props.onReload?.()}
+                onClick={() => props.onReload?.(props.store.state.customRef)}
                 class="px-3 py-1 text-xs font-medium bg-brand-500/15 hover:bg-brand-500/25 text-brand-400 rounded transition-colors cursor-pointer shrink-0"
               >
                 对比
@@ -131,7 +132,7 @@ export function OcrIdleView(props: OcrIdleViewProps) {
                 onKeyDown={(e) => {
                   if (e.key === "Enter") {
                     e.preventDefault()
-                    props.onReload?.()
+                    props.onReload?.(props.store.state.customRef)
                   }
                 }}
                 placeholder="例如: HEAD~1, a1b2c3d"
@@ -139,7 +140,7 @@ export function OcrIdleView(props: OcrIdleViewProps) {
               />
               <button
                 type="button"
-                onClick={() => props.onReload?.()}
+                onClick={() => props.onReload?.(props.store.state.customRef)}
                 class="px-3 py-1 text-xs font-medium bg-brand-500/15 hover:bg-brand-500/25 text-brand-400 rounded transition-colors cursor-pointer shrink-0"
               >
                 查询
@@ -208,7 +209,7 @@ export function OcrIdleView(props: OcrIdleViewProps) {
             when={!props.store.state.loading}
             fallback={
               <div class="flex flex-col items-center justify-center h-full py-10 text-text-weak gap-2">
-                <Icon name="spinner" class="size-5 animate-spin text-brand-400" />
+                <Spinner class="size-5 text-brand-400" />
                 <span class="text-xs">正在计算代码变更差异...</span>
               </div>
             }
@@ -231,24 +232,22 @@ export function OcrIdleView(props: OcrIdleViewProps) {
             <For each={props.store.state.files}>
               {(file) => (
                 <div class="flex items-center justify-between px-3 py-2 hover:bg-background-stronger/50 transition-colors group">
-                  <label class="flex items-center gap-2.5 flex-1 min-w-0 cursor-pointer">
+                  <div class="flex items-center gap-2.5 flex-1 min-w-0">
                     <input
                       type="checkbox"
                       checked={file.selected}
                       onChange={() => props.store.toggleFile(file.path)}
-                      class="size-4 rounded border-border-strong text-brand-600 focus:ring-brand-500"
+                      class="size-4 rounded border-border-strong text-brand-600 focus:ring-brand-500 cursor-pointer shrink-0"
                     />
-                    <span
-                      class="truncate font-mono text-xs text-text-strong group-hover:text-brand-400"
+                    <button
+                      type="button"
+                      class="truncate font-mono text-xs text-text-strong group-hover:text-brand-400 hover:underline text-left cursor-pointer"
                       title={file.path}
-                      onClick={(e) => {
-                        e.preventDefault()
-                        props.onViewFile?.(file.path)
-                      }}
+                      onClick={() => props.onViewFile?.(file.path)}
                     >
                       {file.path}
-                    </span>
-                  </label>
+                    </button>
+                  </div>
                   <div class="flex items-center gap-1.5 text-[11px] shrink-0 font-mono">
                     <Show when={file.additions > 0}>
                       <span class="text-emerald-500">+{file.additions}</span>

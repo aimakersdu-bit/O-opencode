@@ -35,9 +35,17 @@ type CompatiblePermissionApi = Omit<ServerApi["permission"], "reply"> & {
     input: Parameters<ServerApi["permission"]["reply"]>[0] & { location?: { directory?: string } },
   ) => ReturnType<ServerApi["permission"]["reply"]>
 }
-export type CompatibleApi = Omit<ServerApi, "session" | "permission"> & {
+export type CompatibleVcsDiffInput = Parameters<ServerApi["vcs"]["diff"]>[0] & { ref?: string }
+type CompatibleVcsApi = Omit<ServerApi["vcs"], "diff"> & {
+  diff: (
+    input: CompatibleVcsDiffInput,
+    requestOptions?: Parameters<ServerApi["vcs"]["diff"]>[1],
+  ) => ReturnType<ServerApi["vcs"]["diff"]>
+}
+export type CompatibleApi = Omit<ServerApi, "session" | "permission" | "vcs"> & {
   readonly session: CompatibleSessionApi
   readonly permission: CompatiblePermissionApi
+  readonly vcs: CompatibleVcsApi
 }
 type LegacyPrompt = {
   agent?: string
@@ -340,10 +348,11 @@ function createV1Api(input: CompatibleInput): CompatibleApi {
         const result = await legacy(value?.location).vcs.status()
         return located(result.data ?? [], value?.location)
       },
-      async diff(value: Parameters<ServerApi["vcs"]["diff"]>[0]) {
+      async diff(value: Parameters<CompatibleVcsApi["diff"]>[0]) {
         const result = await legacy(value.location).vcs.diff({
           mode: value.mode === "working" ? "git" : value.mode,
           context: value.context,
+          ...(value.ref ? ({ ref: value.ref } as any) : {}),
         })
         return located(
           (result.data ?? []).map((file) => ({
