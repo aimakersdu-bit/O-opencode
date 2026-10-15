@@ -27,6 +27,109 @@ export function useOcrReview(props: UseOcrReviewProps) {
     store.setFiles(files)
   }
 
+  const loadBranchInfo = async () => {
+    try {
+      const vcsInfo = await sdk()
+        .api.vcs.get({ location: { directory: sdk().directory } })
+        .then((r) => r.data)
+        .catch(() => null)
+      if (vcsInfo) {
+        store.setBranchInfo(vcsInfo.branch, vcsInfo.default_branch)
+      }
+    } catch {}
+  }
+
+  const loadModeFiles = async (customRefOverride?: string) => {
+    const mode = store.state.mode
+    const ref = customRefOverride ?? store.state.customRef?.trim()
+    store.setLoading(true)
+    try {
+      if (mode === "uncommitted") {
+        const res = await sdk().api.vcs.diff({
+          location: { directory: sdk().directory },
+          mode: "working",
+        }).catch(() => null)
+
+        if (res?.data && res.data.length >= 0) {
+          store.setFiles(
+            res.data.map((d) => ({
+              path: d.file,
+              additions: d.additions ?? 0,
+              deletions: d.deletions ?? 0,
+              status: (d.status as OcrReviewableFile["status"]) ?? "modified",
+              selected: true,
+            })),
+          )
+        } else {
+          syncFilesFromDiffs()
+        }
+      } else if (mode === "branch") {
+        const targetRef = ref || store.state.defaultBranch || "dev"
+        const res = await sdk().api.vcs.diff({
+          location: { directory: sdk().directory },
+          mode: "branch",
+          ref: targetRef,
+        }).catch(() => null)
+
+        if (res?.data) {
+          store.setFiles(
+            res.data.map((d) => ({
+              path: d.file,
+              additions: d.additions ?? 0,
+              deletions: d.deletions ?? 0,
+              status: (d.status as OcrReviewableFile["status"]) ?? "modified",
+              selected: true,
+            })),
+          )
+        } else {
+          store.setFiles([])
+        }
+      } else if (mode === "commit") {
+        const targetRef = ref || "HEAD~1"
+        const res = await sdk().api.vcs.diff({
+          location: { directory: sdk().directory },
+          mode: "branch",
+          ref: targetRef,
+        }).catch(() => null)
+
+        if (res?.data) {
+          store.setFiles(
+            res.data.map((d) => ({
+              path: d.file,
+              additions: d.additions ?? 0,
+              deletions: d.deletions ?? 0,
+              status: (d.status as OcrReviewableFile["status"]) ?? "modified",
+              selected: true,
+            })),
+          )
+        } else {
+          store.setFiles([])
+        }
+      }
+    } catch (err) {
+      console.error("[useOcrReview] loadModeFiles error:", err)
+      if (mode === "uncommitted") {
+        syncFilesFromDiffs()
+      } else {
+        store.setFiles([])
+      }
+    } finally {
+      store.setLoading(false)
+    }
+  }
+
+  const changeMode = (mode: OcrReviewMode, customRef?: string) => {
+    store.setMode(mode)
+    if (customRef !== undefined) {
+      store.setCustomRef(customRef)
+    } else if (mode === "branch" && !store.state.customRef) {
+      store.setCustomRef(store.state.defaultBranch || "dev")
+    } else if (mode === "commit" && !store.state.customRef) {
+      store.setCustomRef("HEAD~1")
+    }
+    void loadModeFiles(customRef)
+  }
+
   const loadRules = async () => {
     try {
       const res = await sdk()
@@ -78,14 +181,8 @@ export function useOcrReview(props: UseOcrReviewProps) {
     ])
   }
 
-  createEffect(() => {
-    if (store.state.stage === "idle") {
-      syncFilesFromDiffs()
-    }
-  })
-
   onMount(() => {
-    syncFilesFromDiffs()
+    void loadBranchInfo().then(() => loadModeFiles())
     loadRules()
   })
 
@@ -97,7 +194,16 @@ export function useOcrReview(props: UseOcrReviewProps) {
     store.setProgress(10, selectedFiles[0]?.path)
 
     const fileListText = selectedFiles.map((f) => `- ${f.path}`).join("\n")
-    const promptText = `/review\n\n请针对以下指定文件清单执行深度代码审查，严格按照 .opencodereview/rule.json 规范进行检查，输出结构化审查结论与分级修复建议：\n${fileListText}`
+    let promptText = ""
+    if (store.state.mode === "branch") {
+      const baseBranch = store.state.customRef || store.state.defaultBranch || "dev"
+      promptText = `/review ${baseBranch}...HEAD\n\n请针对以下分支对比 (${baseBranch}...HEAD) 变更文件清单执行深度代码审查，严格按照 .opencodereview/rule.json 规范进行检查，输出结构化审查结论与分级修复建议：\n${fileListText}`
+    } else if (store.state.mode === "commit") {
+      const commitRef = store.state.customRef || "HEAD~1"
+      promptText = `/review ${commitRef}\n\n请针对指定提交 (${commitRef}) 的变更文件清单执行深度代码审查，严格按照 .opencodereview/rule.json 规范进行检查，输出结构化审查结论与分级修复建议：\n${fileListText}`
+    } else {
+      promptText = `/review\n\n请针对以下未提交修改文件清单执行深度代码审查，严格按照 .opencodereview/rule.json 规范进行检查，输出结构化审查结论与分级修复建议：\n${fileListText}`
+    }
 
     try {
       // Prompt session
@@ -186,6 +292,9 @@ export function useOcrReview(props: UseOcrReviewProps) {
     discardFinding,
     markFalsePositive,
     syncFilesFromDiffs,
+    loadModeFiles,
+    changeMode,
+    loadBranchInfo,
     loadRules,
   }
 }

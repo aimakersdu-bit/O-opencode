@@ -46,6 +46,8 @@ export function OcrReviewPanel(props: OcrReviewPanelProps) {
             <OcrIdleView
               store={ocr}
               onStartReview={ocr.startReview}
+              onChangeMode={ocr.changeMode}
+              onReload={ocr.loadModeFiles}
               onViewFile={props.onViewFile}
             />
           </Match>

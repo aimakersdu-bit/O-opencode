@@ -61,6 +61,8 @@ export interface OcrReviewState {
   stage: OcrViewStage
   mode: OcrReviewMode
   customRef?: string
+  currentBranch?: string
+  defaultBranch?: string
   loading: boolean
   files: OcrReviewableFile[]
   ruleGroups: OcrRuleGroup[]

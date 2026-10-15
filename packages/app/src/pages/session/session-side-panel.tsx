@@ -501,7 +501,10 @@ export function SessionSidePanel(props: {
                               <OcrReviewPanel
                                 diffs={props.diffs}
                                 sessionID={() => params.id ?? ""}
-                                onViewFile={props.focusReviewDiff}
+                                onViewFile={(filePath) => {
+                                  props.focusReviewDiff(filePath)
+                                  openTab(file.tab(filePath))
+                                }}
                               />
                             </div>
                           </Show>
@@ -755,7 +758,10 @@ export function SessionSidePanel(props: {
                             <OcrReviewPanel
                               diffs={props.diffs}
                               sessionID={() => params.id ?? ""}
-                              onViewFile={props.focusReviewDiff}
+                              onViewFile={(filePath) => {
+                                props.focusReviewDiff(filePath)
+                                openTab(file.tab(filePath))
+                              }}
                             />
                           </div>
                         </Show>

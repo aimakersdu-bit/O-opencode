@@ -27,6 +27,10 @@ export function createOcrReviewStore() {
   const setStage = (stage: OcrViewStage) => setState("stage", stage)
   const setMode = (mode: OcrReviewMode) => setState("mode", mode)
   const setCustomRef = (ref?: string) => setState("customRef", ref)
+  const setBranchInfo = (currentBranch?: string, defaultBranch?: string) => {
+    setState("currentBranch", currentBranch)
+    setState("defaultBranch", defaultBranch)
+  }
   const setLoading = (loading: boolean) => setState("loading", loading)
   const setError = (error?: string) => setState("error", error)
 
@@ -90,6 +94,7 @@ export function createOcrReviewStore() {
     setStage,
     setMode,
     setCustomRef,
+    setBranchInfo,
     setLoading,
     setError,
     setFiles,

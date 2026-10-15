@@ -83,4 +83,24 @@ describe("OcrReviewStore", () => {
     store.updateFindingStatus("f-1", "applied")
     expect(store.state.findings[0]?.status).toBe("applied")
   })
+
+  it("handles mode switching, customRef and branch info", () => {
+    const store = createOcrReviewStore()
+    expect(store.state.mode).toBe("uncommitted")
+
+    store.setMode("branch")
+    expect(store.state.mode).toBe("branch")
+
+    store.setBranchInfo("feature/ocr-test", "dev")
+    expect(store.state.currentBranch).toBe("feature/ocr-test")
+    expect(store.state.defaultBranch).toBe("dev")
+
+    store.setCustomRef("main")
+    expect(store.state.customRef).toBe("main")
+
+    store.setMode("commit")
+    expect(store.state.mode).toBe("commit")
+    store.setCustomRef("HEAD~2")
+    expect(store.state.customRef).toBe("HEAD~2")
+  })
 })
