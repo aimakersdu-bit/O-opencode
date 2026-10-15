@@ -73,6 +73,12 @@ export const instanceHandlers = HttpApiBuilder.group(InstanceHttpApi, "instance"
       )
     })
 
+    const getVcsLog = Effect.fn("InstanceHttpApi.vcsLog")(function* (ctx: {
+      query: { limit?: number }
+    }) {
+      return yield* vcs.log(ctx.query.limit)
+    })
+
     const getCommand = Effect.fn("InstanceHttpApi.command")(function* () {
       return yield* command.list()
     })
@@ -101,6 +107,7 @@ export const instanceHandlers = HttpApiBuilder.group(InstanceHttpApi, "instance"
       .handle("vcsDiff", getVcsDiff)
       .handle("vcsDiffRaw", getVcsDiffRaw)
       .handle("vcsApply", applyVcs)
+      .handle("vcsLog", getVcsLog)
       .handle("command", getCommand)
       .handle("agent", getAgent)
       .handle("skill", getSkill)

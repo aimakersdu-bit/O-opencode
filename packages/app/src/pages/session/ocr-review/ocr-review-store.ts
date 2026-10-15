@@ -1,5 +1,6 @@
 import { createStore } from "solid-js/store"
 import type {
+  OcrCommitInfo,
   OcrFinding,
   OcrFindingStatus,
   OcrReviewableFile,
@@ -15,6 +16,7 @@ const defaultState: OcrReviewState = {
   mode: "uncommitted",
   loading: false,
   files: [],
+  commits: [],
   ruleGroups: [],
   findings: [],
   summary: null,
@@ -35,6 +37,7 @@ export function createOcrReviewStore() {
   const setError = (error?: string) => setState("error", error)
 
   const setFiles = (files: OcrReviewableFile[]) => setState("files", files)
+  const setCommits = (commits: OcrCommitInfo[]) => setState("commits", commits)
   const toggleFile = (path: string) => {
     setState("files", (f) => f.path === path, "selected", (prev) => !prev)
   }
@@ -98,6 +101,7 @@ export function createOcrReviewStore() {
     setLoading,
     setError,
     setFiles,
+    setCommits,
     toggleFile,
     setAllFilesSelected,
     setRuleGroups,

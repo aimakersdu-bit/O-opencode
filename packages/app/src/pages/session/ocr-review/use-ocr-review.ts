@@ -85,7 +85,7 @@ export function useOcrReview(props: UseOcrReviewProps) {
         const targetRef = ref || "HEAD~1"
         const res = await sdk().api.vcs.diff({
           location: { directory: sdk().directory },
-          mode: "branch",
+          mode: "commit" as any,
           ref: targetRef,
         }).catch(() => null)
 
@@ -115,6 +115,20 @@ export function useOcrReview(props: UseOcrReviewProps) {
     }
   }
 
+  const loadCommitHistory = async () => {
+    try {
+      const res = await sdk().api.vcs.log({
+        location: { directory: sdk().directory },
+        limit: 15,
+      }).catch(() => null)
+      if (res?.data && Array.isArray(res.data)) {
+        store.setCommits(res.data)
+      }
+    } catch (err) {
+      console.error("[useOcrReview] loadCommitHistory error:", err)
+    }
+  }
+
   const changeMode = (mode: OcrReviewMode, customRef?: string) => {
     store.setMode(mode)
     let targetRef = customRef
@@ -124,7 +138,8 @@ export function useOcrReview(props: UseOcrReviewProps) {
       targetRef = store.state.defaultBranch || "dev"
       store.setCustomRef(targetRef)
     } else if (mode === "commit") {
-      targetRef = "HEAD~1"
+      void loadCommitHistory()
+      targetRef = customRef || store.state.customRef || "HEAD~1"
       store.setCustomRef(targetRef)
     } else {
       store.setCustomRef(undefined)
@@ -190,6 +205,7 @@ export function useOcrReview(props: UseOcrReviewProps) {
     }
     void loadModeFiles()
     void loadRules()
+    void loadCommitHistory()
   })
 
   const startReview = async () => {
@@ -300,6 +316,7 @@ export function useOcrReview(props: UseOcrReviewProps) {
     syncFilesFromDiffs,
     loadModeFiles,
     changeMode,
+    loadCommitHistory,
     loadRules,
   }
 }

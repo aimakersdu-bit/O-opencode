@@ -163,6 +163,59 @@ export function OcrIdleView(props: OcrIdleViewProps) {
                 )}
               </For>
             </div>
+
+            {/* Git History 提交历史快速选择 */}
+            <div class="flex flex-col gap-1.5 pt-1.5 border-t border-border-base">
+              <div class="flex items-center justify-between text-[11px] text-text-weak">
+                <span class="font-medium text-text-strong">最近提交历史 (Git History)：</span>
+                <span class="text-[10px]">点击选择 Commit 并查询差异</span>
+              </div>
+              <div class="flex flex-col gap-1 max-h-40 overflow-y-auto rounded bg-background-stronger/60 p-1 divide-y divide-border-base/50">
+                <Show
+                  when={props.store.state.commits.length > 0}
+                  fallback={
+                    <div class="py-2.5 text-center text-[11px] text-text-weak">
+                      暂无或正在载入提交历史...
+                    </div>
+                  }
+                >
+                  <For each={props.store.state.commits}>
+                    {(commit) => {
+                      const isSelected = () =>
+                        props.store.state.customRef === commit.shortHash ||
+                        props.store.state.customRef === commit.hash
+                      return (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            props.store.setCustomRef(commit.shortHash)
+                            props.onReload?.(commit.shortHash)
+                          }}
+                          class="flex items-center justify-between gap-2 px-2 py-1.5 rounded text-left transition-colors cursor-pointer group"
+                          classList={{
+                            "bg-brand-500/15 text-brand-400": isSelected(),
+                            "hover:bg-background-base text-text-base": !isSelected(),
+                          }}
+                        >
+                          <div class="flex items-center gap-2 min-w-0 flex-1">
+                            <span class="font-mono text-[11px] px-1 py-0.5 rounded bg-background-base border border-border-base font-semibold shrink-0">
+                              {commit.shortHash}
+                            </span>
+                            <span class="truncate text-xs text-text-strong group-hover:text-brand-400">
+                              {commit.message}
+                            </span>
+                          </div>
+                          <div class="flex items-center gap-2 text-[10px] text-text-weak shrink-0">
+                            <span class="truncate max-w-[80px]">{commit.author}</span>
+                            <span>{commit.time}</span>
+                          </div>
+                        </button>
+                      )
+                    }}
+                  </For>
+                </Show>
+              </div>
+            </div>
           </div>
         </Show>
 

@@ -57,6 +57,14 @@ export interface OcrReviewSummary {
 
 export type OcrViewStage = "idle" | "running" | "done"
 
+export interface OcrCommitInfo {
+  hash: string
+  shortHash: string
+  message: string
+  author: string
+  time: string
+}
+
 export interface OcrReviewState {
   stage: OcrViewStage
   mode: OcrReviewMode
@@ -65,6 +73,7 @@ export interface OcrReviewState {
   defaultBranch?: string
   loading: boolean
   files: OcrReviewableFile[]
+  commits: OcrCommitInfo[]
   ruleGroups: OcrRuleGroup[]
   findings: OcrFinding[]
   summary: OcrReviewSummary | null

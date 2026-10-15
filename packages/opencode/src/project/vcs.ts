@@ -205,8 +205,13 @@ const diffAgainstRef = Effect.fnUntraced(function* (
   cwd: string,
   ref: string,
   options?: DiffOptions,
+  includeUntracked = true,
 ) {
-  const [list, stats, extra] = yield* Effect.all([git.diff(cwd, ref), git.stats(cwd, ref), git.status(cwd)], {
+  const [list, stats, extra] = yield* Effect.all([
+    git.diff(cwd, ref),
+    git.stats(cwd, ref),
+    includeUntracked ? git.status(cwd) : Effect.succeed([]),
+  ], {
     concurrency: 3,
   })
   return yield* files(
@@ -233,8 +238,17 @@ const track = Effect.fnUntraced(function* (
   return yield* diffAgainstRef(git, cwd, ref, options)
 })
 
-export const Mode = Schema.Literals(["git", "branch"])
+export const Mode = Schema.Literals(["git", "branch", "commit"])
 export type Mode = Schema.Schema.Type<typeof Mode>
+
+export const LogItem = Schema.Struct({
+  hash: Schema.String,
+  shortHash: Schema.String,
+  message: Schema.String,
+  author: Schema.String,
+  time: Schema.String,
+}).annotate({ identifier: "VcsLogItem" })
+export type LogItem = Schema.Schema.Type<typeof LogItem>
 
 export const Event = VcsEvent
 
@@ -287,6 +301,7 @@ export interface Interface {
   readonly diff: (mode: Mode, options?: DiffOptions) => Effect.Effect<FileDiff[]>
   readonly diffRaw: () => Effect.Effect<string>
   readonly apply: (input: ApplyInput) => Effect.Effect<ApplyResult, PatchApplyError>
+  readonly log: (limit?: number) => Effect.Effect<LogItem[]>
 }
 
 interface State {
@@ -375,18 +390,34 @@ const layer: Layer.Layer<Service, never, Git.Service | EventV2Bridge.Service> = 
         const value = yield* InstanceState.get(state)
         const ctx = yield* InstanceState.context
         if (ctx.project.vcs !== "git") return []
-        if (options?.ref) {
-          return yield* diffAgainstRef(git, ctx.directory, options.ref, options)
+
+        if (mode === "commit" && options?.ref) {
+          const commitRef = options.ref.includes("..") || options.ref.endsWith("^!") ? options.ref : `${options.ref}^!`
+          return yield* diffAgainstRef(git, ctx.directory, commitRef, options, false)
         }
+
+        if (mode === "branch") {
+          const target = options?.ref || value.root?.ref
+          if (!target) return []
+          const base = yield* git.mergeBase(ctx.directory, target)
+          const ref = base || target
+          return yield* diffAgainstRef(git, ctx.directory, ref, options)
+        }
+
         if (mode === "git") {
           return yield* track(git, ctx.directory, (yield* git.hasHead(ctx.directory)) ? "HEAD" : undefined, options)
         }
 
-        if (!value.root) return []
-        if (value.current && value.current === value.root.name) return []
-        const ref = yield* git.mergeBase(ctx.directory, value.root.ref)
-        if (!ref) return []
-        return yield* diffAgainstRef(git, ctx.directory, ref, options)
+        if (options?.ref) {
+          return yield* diffAgainstRef(git, ctx.directory, options.ref, options)
+        }
+
+        return []
+      }),
+      log: Effect.fn("Vcs.log")(function* (limit?: number) {
+        const ctx = yield* InstanceState.context
+        if (ctx.project.vcs !== "git") return []
+        return yield* git.log(ctx.directory, limit)
       }),
       diffRaw: Effect.fn("Vcs.diffRaw")(function* () {
         const ctx = yield* InstanceState.context

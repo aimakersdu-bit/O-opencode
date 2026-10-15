@@ -52,6 +52,14 @@ export type Patch = {
   readonly truncated: boolean
 }
 
+export type LogItem = {
+  readonly hash: string
+  readonly shortHash: string
+  readonly message: string
+  readonly author: string
+  readonly time: string
+}
+
 export interface PatchOptions {
   readonly context?: number
   readonly maxOutputBytes?: number
@@ -88,6 +96,7 @@ export interface Interface {
   readonly patchUntracked: (cwd: string, file: string, options?: PatchOptions) => Effect.Effect<Patch>
   readonly statUntracked: (cwd: string, file: string) => Effect.Effect<Stat | undefined>
   readonly applyPatch: (cwd: string, patch: string) => Effect.Effect<Result>
+  readonly log: (cwd: string, limit?: number) => Effect.Effect<LogItem[]>
 }
 
 const kind = (code: string): Kind => {
@@ -323,6 +332,32 @@ const layer = Layer.effect(
       return yield* run(["apply", "-"], { cwd, stdin: stdin(patch) })
     })
 
+    const log = Effect.fn("Git.log")(function* (cwd: string, limit = 20) {
+      const result = yield* run(
+        ["log", `-n${limit}`, "--format=%H%x09%h%x09%s%x09%an%x09%cr"],
+        { cwd },
+      )
+      if (result.exitCode !== 0) return []
+      return result
+        .text()
+        .split(/\r?\n/)
+        .map((line) => line.trim())
+        .filter(Boolean)
+        .flatMap((line) => {
+          const parts = line.split("\t")
+          if (parts.length < 5) return []
+          return [
+            {
+              hash: parts[0]!,
+              shortHash: parts[1]!,
+              message: parts[2]!,
+              author: parts[3]!,
+              time: parts[4]!,
+            } satisfies LogItem,
+          ]
+        })
+    })
+
     return Service.of({
       run,
       branch,
@@ -339,6 +374,7 @@ const layer = Layer.effect(
       patchUntracked,
       statUntracked,
       applyPatch,
+      log,
     })
   }),
 )

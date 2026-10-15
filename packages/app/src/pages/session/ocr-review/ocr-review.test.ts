@@ -102,5 +102,17 @@ describe("OcrReviewStore", () => {
     expect(store.state.mode).toBe("commit")
     store.setCustomRef("HEAD~2")
     expect(store.state.customRef).toBe("HEAD~2")
+
+    store.setCommits([
+      {
+        hash: "1234567890abcdef",
+        shortHash: "1234567",
+        message: "feat: test commit",
+        author: "tester",
+        time: "5 minutes ago",
+      },
+    ])
+    expect(store.state.commits.length).toBe(1)
+    expect(store.state.commits[0]?.shortHash).toBe("1234567")
   })
 })
