@@ -12,6 +12,7 @@ export interface OcrDoneViewProps {
   onDiscard: (finding: OcrFinding) => void
   onMarkFalsePositive: (finding: OcrFinding) => void
   onViewFile?: (file: string) => void
+  onViewFinding?: (finding: OcrFinding) => void
   onBackToIdle: () => void
 }
 
@@ -164,6 +165,7 @@ export function OcrDoneView(props: OcrDoneViewProps) {
                 onDiscard={props.onDiscard}
                 onMarkFalsePositive={props.onMarkFalsePositive}
                 onViewFile={props.onViewFile}
+                onViewFinding={props.onViewFinding}
               />
             )}
           </For>

@@ -8,6 +8,7 @@ export interface UseOcrReviewProps {
   sessionID: () => string
   diffs: () => Array<{ file?: string; additions?: number; deletions?: number; status?: string }>
   onViewFile?: (file: string) => void
+  onViewFinding?: (finding: OcrFinding) => void
 }
 
 export function useOcrReview(props: UseOcrReviewProps) {

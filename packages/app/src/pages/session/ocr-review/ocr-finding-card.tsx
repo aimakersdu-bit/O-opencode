@@ -9,6 +9,7 @@ export interface OcrFindingCardProps {
   onDiscard: (finding: OcrFinding) => void
   onMarkFalsePositive: (finding: OcrFinding) => void
   onViewFile?: (file: string) => void
+  onViewFinding?: (finding: OcrFinding) => void
 }
 
 export function OcrFindingCard(props: OcrFindingCardProps) {
@@ -65,11 +66,19 @@ export function OcrFindingCard(props: OcrFindingCardProps) {
 
       {/* 定位与跳转 */}
       <div
-        class="flex items-center gap-1.5 text-xs font-mono text-brand-400 hover:text-brand-300 cursor-pointer w-fit"
-        onClick={() => props.onViewFile?.(props.finding.file)}
+        class="flex items-center justify-between gap-1.5 text-xs font-mono text-brand-400 hover:text-brand-300 cursor-pointer w-full group/loc py-0.5"
+        onClick={() => {
+          if (props.onViewFinding) props.onViewFinding(props.finding)
+          else props.onViewFile?.(props.finding.file)
+        }}
       >
-        <Icon name="folder" class="size-3.5" />
-        <span class="underline decoration-dotted">{props.finding.file}:{props.finding.line}</span>
+        <div class="flex items-center gap-1.5 min-w-0">
+          <Icon name="folder" class="size-3.5 shrink-0" />
+          <span class="underline decoration-dotted truncate">{props.finding.file}:{props.finding.line}</span>
+        </div>
+        <span class="text-[10px] font-sans text-text-weak group-hover/loc:text-brand-400 transition-colors shrink-0">
+          打开文件并查看行间注释 ↗
+        </span>
       </div>
 
       {/* 问题描述 */}

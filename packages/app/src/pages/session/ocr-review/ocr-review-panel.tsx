@@ -65,6 +65,7 @@ export function OcrReviewPanel(props: OcrReviewPanelProps) {
               onDiscard={ocr.discardFinding}
               onMarkFalsePositive={ocr.markFalsePositive}
               onViewFile={props.onViewFile}
+              onViewFinding={props.onViewFinding}
               onBackToIdle={() => ocr.setStage("idle")}
             />
           </Match>

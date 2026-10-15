@@ -41,6 +41,7 @@ import { OcrReviewPanel } from "./ocr-review"
 import { SessionContextTab, SortableTab, SortableTabV2, FileVisual } from "@/components/session"
 import { OpenInAppV2 } from "@/components/session/open-in-app-v2"
 import { useCommand } from "@/context/command"
+import { useComments } from "@/context/comments"
 import { useFile, type SelectedLineRange } from "@/context/file"
 import { useLanguage } from "@/context/language"
 import { useLayout } from "@/context/layout"
@@ -88,6 +89,7 @@ export function SessionSidePanel(props: {
   const layout = useLayout()
   const settings = useSettings()
   const file = useFile()
+  const comments = useComments()
   const language = useLanguage()
   const command = useCommand()
   const dialog = useDialog()
@@ -759,6 +761,29 @@ export function SessionSidePanel(props: {
                               diffs={props.diffs}
                               sessionID={() => params.id ?? ""}
                               onViewFile={(filePath) => {
+                                props.focusReviewDiff(filePath)
+                                openTab(file.tab(filePath))
+                              }}
+                              onViewFinding={(finding) => {
+                                const filePath = file.pathFromTab(file.tab(finding.file)) ?? finding.file
+                                const startLine = Math.max(1, finding.line || 1)
+                                const existing = comments.list(filePath).find(
+                                  (c) => c.selection.start === startLine && c.comment.includes(finding.issue),
+                                )
+                                if (!existing) {
+                                  const parts = [
+                                    `[${finding.severity.toUpperCase()}] ${finding.ruleId ? `${finding.ruleId}: ` : ""}${finding.issue}`,
+                                    finding.recommendation ? `\n修复建议:\n${finding.recommendation}` : "",
+                                  ].filter(Boolean)
+                                  comments.add({
+                                    file: filePath,
+                                    selection: { start: startLine, end: startLine },
+                                    comment: parts.join("\n"),
+                                  })
+                                } else {
+                                  comments.setFocus({ file: filePath, id: existing.id })
+                                }
+                                file.setSelectedLines(filePath, { start: startLine, end: startLine })
                                 props.focusReviewDiff(filePath)
                                 openTab(file.tab(filePath))
                               }}

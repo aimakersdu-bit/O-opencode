@@ -427,6 +427,20 @@ function SessionFileViewV1(props: { tab: string }) {
     if (!target) return
 
     commentsUi.note.openComment(target.id, target.selection, { cancelDraft: true })
+
+    const scrollTo = (attempt: number) => {
+      const anchor =
+        document.querySelector(`[data-comment-id="${target.id}"]`) ||
+        document.querySelector(`[data-line="${target.selection.start}"]`)
+      if (anchor instanceof HTMLElement) {
+        anchor.scrollIntoView({ block: "center", behavior: "smooth" })
+        return
+      }
+      if (attempt >= 60) return
+      requestAnimationFrame(() => scrollTo(attempt + 1))
+    }
+    requestAnimationFrame(() => scrollTo(0))
+
     requestAnimationFrame(() => comments.clearFocus())
   })
 
@@ -710,6 +724,20 @@ function SessionFileViewV2(props: { tab: string }) {
     if (!target) return
 
     commentsUi.note.openComment(target.id, target.selection, { cancelDraft: true })
+
+    const scrollTo = (attempt: number) => {
+      const anchor =
+        document.querySelector(`[data-comment-id="${target.id}"]`) ||
+        document.querySelector(`[data-line="${target.selection.start}"]`)
+      if (anchor instanceof HTMLElement) {
+        anchor.scrollIntoView({ block: "center", behavior: "smooth" })
+        return
+      }
+      if (attempt >= 60) return
+      requestAnimationFrame(() => scrollTo(attempt + 1))
+    }
+    requestAnimationFrame(() => scrollTo(0))
+
     requestAnimationFrame(() => comments.clearFocus())
   })
 
