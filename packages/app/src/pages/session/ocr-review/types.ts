@@ -65,6 +65,16 @@ export interface OcrCommitInfo {
   time: string
 }
 
+export interface OcrLogEntry {
+  id: string
+  timestamp: string
+  level: "cmd" | "info" | "success" | "warn" | "error"
+  message: string
+  durationMs?: number
+  command?: string
+  details?: string
+}
+
 export interface OcrReviewState {
   stage: OcrViewStage
   mode: OcrReviewMode
@@ -80,4 +90,6 @@ export interface OcrReviewState {
   currentReviewingFile?: string
   progressPercent: number
   error?: string
+  logs: OcrLogEntry[]
+  isLogsOpen: boolean
 }

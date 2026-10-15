@@ -11,6 +11,16 @@ export interface ExcludedFile {
   reason: string
 }
 
+export interface OcrLogEntry {
+  id: string
+  timestamp: string
+  level: "cmd" | "info" | "success" | "warn" | "error"
+  message: string
+  durationMs?: number
+  command?: string
+  details?: string
+}
+
 export interface DelegatePreviewResult {
   schema_version: string
   mode: string
@@ -26,6 +36,7 @@ export interface DelegatePreviewResult {
   total_deletions: number
   reviewable_files: ReviewableFile[]
   excluded_files?: ExcludedFile[]
+  logs?: OcrLogEntry[]
 }
 
 export interface RuleGroup {
@@ -39,6 +50,7 @@ export interface RuleGroup {
 export interface DelegateRuleResult {
   schema_version: string
   groups: RuleGroup[]
+  logs?: OcrLogEntry[]
 }
 
 export interface PreviewOptions {
@@ -61,4 +73,38 @@ export interface RuleOptions {
   background?: string
   backgroundFile?: string
   maxGitProcs?: number
+}
+
+export interface OcrFindingResult {
+  id: string
+  file: string
+  line: number
+  ruleId: string
+  ruleName: string
+  severity: "critical" | "high" | "medium" | "low"
+  issue: string
+  recommendation?: string
+  status: "open" | "applied" | "discarded" | "false_positive"
+}
+
+export interface ReviewRunSummary {
+  score: number
+  verdict: "passed" | "needs_fix" | "blocked"
+  counts: {
+    critical: number
+    high: number
+    medium: number
+    low: number
+  }
+}
+
+export interface ReviewRunResult {
+  findings: OcrFindingResult[]
+  summary: ReviewRunSummary
+  logs?: OcrLogEntry[]
+}
+
+export interface ReviewRunOptions extends PreviewOptions {
+  files?: string[]
+  testMode?: boolean
 }

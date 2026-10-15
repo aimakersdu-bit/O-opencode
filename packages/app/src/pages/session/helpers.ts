@@ -208,3 +208,20 @@ export const createSizing = () => {
 }
 
 export type Sizing = ReturnType<typeof createSizing>
+
+export function findCommentOrLineAnchor(commentId: string, line: number): HTMLElement | null {
+  if (typeof document === "undefined") return null
+  const commentSelector = `[data-comment-id="${commentId}"]`
+  const lineSelector = `[data-line="${line}"]`
+  const direct = document.querySelector(commentSelector) || document.querySelector(lineSelector)
+  if (direct instanceof HTMLElement) return direct
+
+  const containers = document.querySelectorAll("diffs-container")
+  for (const container of containers) {
+    const root = container.shadowRoot
+    if (!root) continue
+    const found = root.querySelector(commentSelector) || root.querySelector(lineSelector)
+    if (found instanceof HTMLElement) return found
+  }
+  return null
+}

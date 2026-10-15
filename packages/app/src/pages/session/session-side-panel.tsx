@@ -37,7 +37,7 @@ const reviewTabPanelID = "session-side-panel-review-tabpanel"
 const ocrTabID = "session-side-panel-ocr-tab"
 const ocrTabPanelID = "session-side-panel-ocr-tabpanel"
 const fileBrowserTabPanelID = "session-side-panel-file-browser-tabpanel"
-import { OcrReviewPanel } from "./ocr-review"
+import { OcrReviewPanel, type OcrFinding } from "./ocr-review"
 import { SessionContextTab, SortableTab, SortableTabV2, FileVisual } from "@/components/session"
 import { OpenInAppV2 } from "@/components/session/open-in-app-v2"
 import { useCommand } from "@/context/command"
@@ -177,6 +177,30 @@ export function SessionSidePanel(props: {
     openReviewPanel,
     setActive: tabs().setActive,
   })
+
+  const handleViewFinding = (finding: OcrFinding) => {
+    const filePath = file.pathFromTab(file.tab(finding.file)) ?? finding.file
+    const startLine = Math.max(1, finding.line || 1)
+    const existing = comments.list(filePath).find(
+      (c) => c.selection.start === startLine && c.comment.includes(finding.issue),
+    )
+    if (!existing) {
+      const parts = [
+        `[${finding.severity.toUpperCase()}] ${finding.ruleId ? `${finding.ruleId}: ` : ""}${finding.issue}`,
+        finding.recommendation ? `\n修复建议:\n${finding.recommendation}` : "",
+      ].filter(Boolean)
+      comments.add({
+        file: filePath,
+        selection: { start: startLine, end: startLine },
+        comment: parts.join("\n"),
+      })
+    } else {
+      comments.setFocus({ file: filePath, id: existing.id })
+    }
+    file.setSelectedLines(filePath, { start: startLine, end: startLine })
+    props.focusReviewDiff(filePath)
+    openTab(file.tab(filePath))
+  }
 
   const tabState = createSessionTabs({
     tabs,
@@ -375,7 +399,7 @@ export function SessionSidePanel(props: {
                               >
                                 <div class="flex items-center gap-1.5">
                                   <Icon name="code" size="small" class="text-brand-400" />
-                                  <div>OCR 审查</div>
+                                  <div>AICodeReview</div>
                                 </div>
                               </Tabs.Trigger>
                               <Show when={contextOpen()}>
@@ -492,24 +516,25 @@ export function SessionSidePanel(props: {
                             </div>
                           </Show>
 
-                          <Show when={activeTab() === "ocr"}>
-                            <div
-                              id={ocrTabPanelID}
-                              role="tabpanel"
-                              aria-labelledby={ocrTabID}
-                              data-slot="tabs-content"
-                              class="flex flex-col h-full overflow-hidden contain-strict"
-                            >
-                              <OcrReviewPanel
-                                diffs={props.diffs}
-                                sessionID={() => params.id ?? ""}
-                                onViewFile={(filePath) => {
-                                  props.focusReviewDiff(filePath)
-                                  openTab(file.tab(filePath))
-                                }}
-                              />
-                            </div>
-                          </Show>
+                          <div
+                            id={ocrTabPanelID}
+                            role="tabpanel"
+                            aria-labelledby={ocrTabID}
+                            data-slot="tabs-content"
+                            class="flex flex-col h-full overflow-hidden contain-strict"
+                            classList={{ hidden: activeTab() !== "ocr" }}
+                            inert={activeTab() !== "ocr" || undefined}
+                          >
+                            <OcrReviewPanel
+                              diffs={props.diffs}
+                              sessionID={() => params.id ?? ""}
+                              onViewFile={(filePath) => {
+                                props.focusReviewDiff(filePath)
+                                openTab(file.tab(filePath))
+                              }}
+                              onViewFinding={handleViewFinding}
+                            />
+                          </div>
 
                           <Show when={activeTab() === "empty"}>
                             <Tabs.Content value="empty" class="flex flex-col h-full overflow-hidden contain-strict">
@@ -612,7 +637,7 @@ export function SessionSidePanel(props: {
                             >
                               <div class="flex items-center gap-1.5">
                                 <Icon name="code" size="small" class="text-brand-400" />
-                                <div>OCR 审查</div>
+                                <div>AICodeReview</div>
                               </div>
                             </Tabs.Trigger>
                             <Show when={contextOpen()}>
@@ -749,47 +774,25 @@ export function SessionSidePanel(props: {
                           </div>
                         </Show>
 
-                        <Show when={activeTab() === "ocr"}>
-                          <div
-                            id={ocrTabPanelID}
-                            role="tabpanel"
-                            aria-labelledby={ocrTabID}
-                            data-slot="tabs-content"
-                            class="flex flex-col h-full overflow-hidden contain-strict"
-                          >
-                            <OcrReviewPanel
-                              diffs={props.diffs}
-                              sessionID={() => params.id ?? ""}
-                              onViewFile={(filePath) => {
-                                props.focusReviewDiff(filePath)
-                                openTab(file.tab(filePath))
-                              }}
-                              onViewFinding={(finding) => {
-                                const filePath = file.pathFromTab(file.tab(finding.file)) ?? finding.file
-                                const startLine = Math.max(1, finding.line || 1)
-                                const existing = comments.list(filePath).find(
-                                  (c) => c.selection.start === startLine && c.comment.includes(finding.issue),
-                                )
-                                if (!existing) {
-                                  const parts = [
-                                    `[${finding.severity.toUpperCase()}] ${finding.ruleId ? `${finding.ruleId}: ` : ""}${finding.issue}`,
-                                    finding.recommendation ? `\n修复建议:\n${finding.recommendation}` : "",
-                                  ].filter(Boolean)
-                                  comments.add({
-                                    file: filePath,
-                                    selection: { start: startLine, end: startLine },
-                                    comment: parts.join("\n"),
-                                  })
-                                } else {
-                                  comments.setFocus({ file: filePath, id: existing.id })
-                                }
-                                file.setSelectedLines(filePath, { start: startLine, end: startLine })
-                                props.focusReviewDiff(filePath)
-                                openTab(file.tab(filePath))
-                              }}
-                            />
-                          </div>
-                        </Show>
+                        <div
+                          id={ocrTabPanelID}
+                          role="tabpanel"
+                          aria-labelledby={ocrTabID}
+                          data-slot="tabs-content"
+                          class="flex flex-col h-full overflow-hidden contain-strict"
+                          classList={{ hidden: activeTab() !== "ocr" }}
+                          inert={activeTab() !== "ocr" || undefined}
+                        >
+                          <OcrReviewPanel
+                            diffs={props.diffs}
+                            sessionID={() => params.id ?? ""}
+                            onViewFile={(filePath) => {
+                              props.focusReviewDiff(filePath)
+                              openTab(file.tab(filePath))
+                            }}
+                            onViewFinding={handleViewFinding}
+                          />
+                        </div>
 
                         <Show when={activeTab() === "empty"}>
                           <Tabs.Content value="empty" class="flex flex-col h-full overflow-hidden contain-strict">
@@ -810,6 +813,10 @@ export function SessionSidePanel(props: {
                               <SessionContextTab />
                             </div>
                           </Tabs.Content>
+                        </Show>
+
+                        <Show when={activeFileTab()} keyed>
+                          {(tab) => <FileTabContent tab={tab} />}
                         </Show>
 
                         <Show when={fileBrowserMounted()}>

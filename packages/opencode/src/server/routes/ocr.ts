@@ -1,0 +1,81 @@
+import { Effect } from "effect"
+import { HttpRouter, HttpServerResponse } from "effect/unstable/http"
+import { OcrRunner } from "@/ocr/runner"
+
+export const ocrRoutes = HttpRouter.use((router) =>
+  Effect.gen(function* () {
+    yield* router.add("POST", "/ocr/preview", (request) =>
+      Effect.gen(function* () {
+        const body = yield* request.json.pipe(Effect.catch(() => Effect.succeed({})))
+        const input = (body && typeof body === "object" ? body : {}) as Record<string, unknown>
+        const directory = typeof input.directory === "string" ? input.directory : process.cwd()
+        const result = yield* Effect.tryPromise({
+          try: () =>
+            OcrRunner.runDelegatePreview(directory, {
+              from: typeof input.from === "string" ? input.from : undefined,
+              to: typeof input.to === "string" ? input.to : undefined,
+              commit: typeof input.commit === "string" ? input.commit : undefined,
+              exclude: typeof input.exclude === "string" ? input.exclude : undefined,
+            }),
+          catch: (err) => (err instanceof Error ? err : new Error(String(err))),
+        })
+        return HttpServerResponse.jsonUnsafe(result)
+      }),
+    )
+
+    yield* router.add("POST", "/ocr/rules", (request) =>
+      Effect.gen(function* () {
+        const body = yield* request.json.pipe(Effect.catch(() => Effect.succeed({})))
+        const input = (body && typeof body === "object" ? body : {}) as Record<string, unknown>
+        const directory = typeof input.directory === "string" ? input.directory : process.cwd()
+        const files = Array.isArray(input.files) ? (input.files as string[]) : []
+        const result = yield* Effect.tryPromise({
+          try: () =>
+            OcrRunner.runDelegateRule(directory, files, {
+              from: typeof input.from === "string" ? input.from : undefined,
+              to: typeof input.to === "string" ? input.to : undefined,
+              commit: typeof input.commit === "string" ? input.commit : undefined,
+              exclude: typeof input.exclude === "string" ? input.exclude : undefined,
+            }),
+          catch: (err) => (err instanceof Error ? err : new Error(String(err))),
+        })
+        return HttpServerResponse.jsonUnsafe(result)
+      }),
+    )
+
+    yield* router.add("POST", "/ocr/review", (request) =>
+      Effect.gen(function* () {
+        const body = yield* request.json.pipe(Effect.catch(() => Effect.succeed({})))
+        const input = (body && typeof body === "object" ? body : {}) as Record<string, unknown>
+        const directory = typeof input.directory === "string" ? input.directory : process.cwd()
+        const files = Array.isArray(input.files) ? (input.files as string[]) : undefined
+        const result = yield* Effect.tryPromise({
+          try: () =>
+            OcrRunner.runReview(directory, {
+              from: typeof input.from === "string" ? input.from : undefined,
+              to: typeof input.to === "string" ? input.to : undefined,
+              commit: typeof input.commit === "string" ? input.commit : undefined,
+              exclude: typeof input.exclude === "string" ? input.exclude : undefined,
+              files,
+              testMode: input.testMode !== false,
+            }),
+          catch: (err) => (err instanceof Error ? err : new Error(String(err))),
+        })
+        return HttpServerResponse.jsonUnsafe(result)
+      }),
+    )
+
+    yield* router.add("GET", "/ocr/logs", () =>
+      Effect.succeed(HttpServerResponse.jsonUnsafe({ logs: OcrRunner.getLogs() })),
+    )
+
+    yield* router.add("POST", "/ocr/logs/clear", () =>
+      Effect.succeed(
+        HttpServerResponse.jsonUnsafe({
+          success: (OcrRunner.clearLogs(), true),
+          logs: [],
+        }),
+      ),
+    )
+  }),
+)

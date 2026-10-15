@@ -8,18 +8,20 @@ Input: $ARGUMENTS
 
 ## Determining What to Review
 
+When available, prioritize using the built-in OCR tools:
+- Call `ocr_delegate_preview` to obtain the deterministically filtered reviewable files (excluding lockfiles, generated assets, vendor code), change stats, and merge_base.
+- Call `ocr_delegate_rule` to fetch corporate and project code review rules from `.opencodereview/rule.json` matching the changed files.
+
 Based on the input provided, determine which type of review to perform:
 
 1. **No arguments (default)**: Review all uncommitted changes
-   - Run: `git diff` for unstaged changes
-   - Run: `git diff --cached` for staged changes
-   - Run: `git status --short` to identify untracked (net new) files
+   - Use `ocr_delegate_preview` (or fallback to `git diff` for unstaged changes, `git diff --cached` for staged changes, `git status --short` for untracked files)
 
 2. **Commit hash** (40-char SHA or short hash): Review that specific commit
-   - Run: `git show $ARGUMENTS`
+   - Use `ocr_delegate_preview(commit=$ARGUMENTS)` or `git show $ARGUMENTS`
 
 3. **Branch name**: Compare current branch to the specified branch
-   - Run: `git diff $ARGUMENTS...HEAD`
+   - Use `ocr_delegate_preview(from=$ARGUMENTS, to="HEAD")` or `git diff $ARGUMENTS...HEAD`
 
 4. **PR URL or number** (contains "github.com" or "pull" or looks like a PR number): Review the pull request
    - Run: `gh pr view $ARGUMENTS` to get PR context

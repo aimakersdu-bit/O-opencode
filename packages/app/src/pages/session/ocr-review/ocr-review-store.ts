@@ -21,6 +21,13 @@ const defaultState: OcrReviewState = {
   findings: [],
   summary: null,
   progressPercent: 0,
+  logs: [],
+  isLogsOpen: false,
+}
+
+function formatTime(): string {
+  const now = new Date()
+  return now.toTimeString().split(" ")[0] ?? now.toLocaleTimeString()
 }
 
 export function createOcrReviewStore() {
@@ -61,6 +68,33 @@ export function createOcrReviewStore() {
       setState("currentReviewingFile", currentReviewingFile)
     }
   }
+
+  const addLog = (
+    entry:
+      | OcrReviewState["logs"][number]
+      | {
+          level: OcrReviewState["logs"][number]["level"]
+          message: string
+          details?: string
+          command?: string
+          durationMs?: number
+        },
+  ) => {
+    const fullEntry: OcrReviewState["logs"][number] = {
+      id: "id" in entry ? entry.id : `log-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      timestamp: "timestamp" in entry ? entry.timestamp : formatTime(),
+      level: entry.level,
+      message: entry.message,
+      details: entry.details,
+      command: entry.command,
+      durationMs: entry.durationMs,
+    }
+    setState("logs", (prev) => [...prev.slice(-250), fullEntry])
+  }
+
+  const clearLogs = () => setState("logs", [])
+  const setLogsOpen = (open: boolean) => setState("isLogsOpen", open)
+  const toggleLogs = () => setState("isLogsOpen", (prev) => !prev)
 
   const updateSummary = (findings: OcrFinding[], totalFiles: number) => {
     const counts = {
@@ -106,8 +140,13 @@ export function createOcrReviewStore() {
     setAllFilesSelected,
     setRuleGroups,
     setFindings,
+    setSummary: (summary: OcrReviewSummary) => setState("summary", summary),
     updateFindingStatus,
     setProgress,
+    addLog,
+    clearLogs,
+    setLogsOpen,
+    toggleLogs,
     reset,
   }
 }

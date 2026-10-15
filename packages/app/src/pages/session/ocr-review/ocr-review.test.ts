@@ -115,4 +115,135 @@ describe("OcrReviewStore", () => {
     expect(store.state.commits.length).toBe(1)
     expect(store.state.commits[0]?.shortHash).toBe("1234567")
   })
+
+  it("creates line comment from finding and focuses it", () => {
+    const commentsList: Record<string, { id: string; selection: { start: number; end: number }; comment: string }[]> = {}
+    let focused: { file: string; id: string } | null = null
+
+    const mockComments = {
+      list: (file: string) => commentsList[file] ?? [],
+      add: (input: { file: string; selection: { start: number; end: number }; comment: string }) => {
+        const item = { id: `cmt-${Date.now()}`, ...input }
+        commentsList[input.file] = [...(commentsList[input.file] ?? []), item]
+        focused = { file: input.file, id: item.id }
+        return item
+      },
+      setFocus: (val: { file: string; id: string }) => {
+        focused = val
+      },
+    }
+
+    const finding: OcrFinding = {
+      id: "f-1",
+      file: "src/server.ts",
+      line: 42,
+      severity: "high",
+      ruleId: "RULE-X",
+      issue: "Potential memory leak",
+      recommendation: "Dispose the event listener",
+      status: "open",
+    }
+
+    const onViewFinding = (f: OcrFinding) => {
+      const filePath = f.file
+      const startLine = Math.max(1, f.line || 1)
+      const existing = mockComments.list(filePath).find(
+        (c) => c.selection.start === startLine && c.comment.includes(f.issue),
+      )
+      if (!existing) {
+        const parts = [
+          `[${f.severity.toUpperCase()}] ${f.ruleId ? `${f.ruleId}: ` : ""}${f.issue}`,
+          f.recommendation ? `\n修复建议:\n${f.recommendation}` : "",
+        ].filter(Boolean)
+        mockComments.add({
+          file: filePath,
+          selection: { start: startLine, end: startLine },
+          comment: parts.join("\n"),
+        })
+      } else {
+        mockComments.setFocus({ file: filePath, id: existing.id })
+      }
+    }
+
+    onViewFinding(finding)
+
+    const list = mockComments.list("src/server.ts")
+    expect(list.length).toBe(1)
+    expect(list[0]?.selection.start).toBe(42)
+    expect(list[0]?.comment).toContain("[HIGH] RULE-X: Potential memory leak")
+    expect(list[0]?.comment).toContain("修复建议:\nDispose the event listener")
+    expect(focused as { file: string; id: string } | null).toEqual({ file: "src/server.ts", id: list[0]!.id })
+
+    // Clicking again should not create duplicate
+    onViewFinding(finding)
+    expect(mockComments.list("src/server.ts").length).toBe(1)
+    expect(focused as { file: string; id: string } | null).toEqual({ file: "src/server.ts", id: list[0]!.id })
+  })
+
+  it("findCommentOrLineAnchor finds comment or line inside Pierre shadowRoot", async () => {
+    const { findCommentOrLineAnchor } = await import("../helpers")
+
+    // Setup mock shadow DOM structure mimicking Pierre
+    const host = document.createElement("diffs-container")
+    const shadow = host.attachShadow({ mode: "open" })
+
+    const lineEl = document.createElement("div")
+    lineEl.setAttribute("data-line", "42")
+    shadow.appendChild(lineEl)
+
+    const commentEl = document.createElement("div")
+    commentEl.setAttribute("data-comment-id", "cmt-test-123")
+    shadow.appendChild(commentEl)
+
+    document.body.appendChild(host)
+
+    try {
+      // Direct comment search
+      const foundComment = findCommentOrLineAnchor("cmt-test-123", 42)
+      expect(foundComment).toBe(commentEl)
+
+      // Fallback to line when comment id doesn't match
+      const foundLine = findCommentOrLineAnchor("cmt-nonexistent", 42)
+      expect(foundLine).toBe(lineEl)
+
+      // Neither exists
+      const notFound = findCommentOrLineAnchor("cmt-nonexistent", 999)
+      expect(notFound).toBeNull()
+    } finally {
+      document.body.removeChild(host)
+    }
+  })
+
+  it("handles log entries addition, clearing, and toggle operations", () => {
+    const store = createOcrReviewStore()
+    expect(store.state.logs.length).toBe(0)
+    expect(store.state.isLogsOpen).toBe(false)
+
+    store.addLog({
+      level: "cmd",
+      message: "$ ocr delegate preview",
+      command: "ocr delegate preview --format json",
+    })
+    store.addLog({
+      level: "success",
+      message: "Preview completed in 120ms",
+      durationMs: 120,
+    })
+
+    expect(store.state.logs.length).toBe(2)
+    expect(store.state.logs[0]?.level).toBe("cmd")
+    expect(store.state.logs[1]?.level).toBe("success")
+    expect(store.state.logs[1]?.durationMs).toBe(120)
+
+    store.toggleLogs()
+    expect(store.state.isLogsOpen).toBe(true)
+
+    store.setLogsOpen(false)
+    expect(store.state.isLogsOpen).toBe(false)
+
+    store.clearLogs()
+    expect(store.state.logs.length).toBe(0)
+  })
 })
+
+

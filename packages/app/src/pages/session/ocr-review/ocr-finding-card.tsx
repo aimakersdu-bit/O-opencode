@@ -17,12 +17,17 @@ export function OcrFindingCard(props: OcrFindingCardProps) {
 
   return (
     <div
-      class="flex flex-col gap-2.5 p-3 rounded-lg border bg-background-base transition-colors"
+      class="flex flex-col gap-2.5 p-3 rounded-lg border bg-background-base transition-colors cursor-pointer hover:border-border-strong-base"
       classList={{
         "border-rose-500/30 bg-rose-500/5": props.finding.severity === "critical" && !isResolved(),
         "border-amber-500/30 bg-amber-500/5": props.finding.severity === "high" && !isResolved(),
         "border-blue-500/20": (props.finding.severity === "medium" || props.finding.severity === "low") && !isResolved(),
         "opacity-60 border-border-base bg-background-base/40": isResolved(),
+      }}
+      onClick={(e) => {
+        if ((e.target as HTMLElement).closest("button")) return
+        if (props.onViewFinding) props.onViewFinding(props.finding)
+        else props.onViewFile?.(props.finding.file)
       }}
     >
       {/* 头部元信息 */}

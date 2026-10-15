@@ -70,6 +70,7 @@ import { lazy } from "@/util/lazy"
 import { CorsConfig, isAllowedCorsOrigin, type CorsOptions } from "@opencode-ai/server/cors"
 import { serveUIEffect } from "@/server/shared/ui"
 import { ServerAuth } from "@/server/auth"
+import { ocrRoutes } from "@/server/routes/ocr"
 import { InstanceHttpApi, RootHttpApi } from "./api"
 import { Api } from "@opencode-ai/server/api"
 import { PublicApi } from "./public"
@@ -322,6 +323,7 @@ export function createRoutes(
     instanceRoutes,
     serverRoutes,
     authRoutes,
+    ocrRoutes,
     docRoute,
     uiRoute,
   ).pipe(

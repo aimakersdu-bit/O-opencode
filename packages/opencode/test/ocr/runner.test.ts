@@ -28,4 +28,17 @@ describe("OcrRunner", () => {
     const ruleResult = await OcrRunner.runDelegateRule(repoRoot, [])
     expect(ruleResult.groups).toEqual([])
   })
+
+  it("runs review in test mode with deterministic rules without LLM", async () => {
+    const result = await OcrRunner.runReview(repoRoot, {
+      files: ["packages/opencode/src/skill/index.ts"],
+      testMode: true,
+    })
+    expect(result).toBeDefined()
+    expect(Array.isArray(result.findings)).toBe(true)
+    expect(result.summary).toBeDefined()
+    expect(typeof result.summary.score).toBe("number")
+    expect(["passed", "needs_fix", "blocked"]).toContain(result.summary.verdict)
+  })
 })
+
