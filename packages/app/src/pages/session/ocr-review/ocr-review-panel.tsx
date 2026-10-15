@@ -95,6 +95,7 @@ export function OcrReviewPanel(props: OcrReviewPanelProps) {
               store={ocr}
               onRereview={ocr.startReview}
               onApplyFix={ocr.applyFix}
+              onApplyAllFixes={ocr.applyAllFixes}
               onDiscard={ocr.discardFinding}
               onMarkFalsePositive={ocr.markFalsePositive}
               onViewFile={props.onViewFile}

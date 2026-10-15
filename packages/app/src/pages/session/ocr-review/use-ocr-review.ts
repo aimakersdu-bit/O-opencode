@@ -1,8 +1,16 @@
 import { createEffect, onMount } from "solid-js"
 import { useSDK } from "@/context/sdk"
 import { useSync } from "@/context/sync"
-import { createOcrReviewStore } from "./ocr-review-store"
-import type { OcrFinding, OcrReviewableFile, OcrRuleGroup, OcrReviewMode } from "./types"
+import { createOcrReviewStore, getOrCreateOcrReviewStore } from "./ocr-review-store"
+import type {
+  OcrFinding,
+  OcrReviewableFile,
+  OcrRuleGroup,
+  OcrReviewMode,
+  OcrPreviewResponse,
+  OcrRulesResponse,
+  OcrReviewResponse,
+} from "./types"
 
 export interface UseOcrReviewProps {
   sessionID: () => string
@@ -12,7 +20,7 @@ export interface UseOcrReviewProps {
 }
 
 export function useOcrReview(props: UseOcrReviewProps) {
-  const store = createOcrReviewStore()
+  const store = getOrCreateOcrReviewStore(props.sessionID() || "default")
   const sdk = useSDK()
   const sync = useSync()
 
@@ -50,37 +58,47 @@ export function useOcrReview(props: UseOcrReviewProps) {
     store.addLog({ level: "info", message: `开始拉取待审查文件清单 (${modeDesc})` })
 
     const baseUrl = sdk().url || "http://127.0.0.1:4096"
+
+    const fetchPreview = async (body: Record<string, unknown>): Promise<OcrPreviewResponse | null> => {
+      const res = await fetch(`${baseUrl}/ocr/preview`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      }).catch(() => null)
+      return res && res.ok ? ((await res.json()) as OcrPreviewResponse) : null
+    }
+
+    const applyPreview = (previewRes: OcrPreviewResponse, successMsg: string) => {
+      if (previewRes.logs && Array.isArray(previewRes.logs)) {
+        previewRes.logs.forEach((l) => store.addLog(l))
+      }
+      if (previewRes.reviewable_files && Array.isArray(previewRes.reviewable_files)) {
+        store.setFiles(
+          previewRes.reviewable_files.map((d) => ({
+            path: d.path,
+            additions: d.insertions ?? 0,
+            deletions: d.deletions ?? 0,
+            status: (d.status as OcrReviewableFile["status"]) ?? "modified",
+            selected: true,
+          })),
+        )
+        store.addLog({ level: "success", message: successMsg })
+        return true
+      }
+      return false
+    }
+
     try {
       if (mode === "uncommitted") {
-        const previewRes = await fetch(`${baseUrl}/ocr/preview`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            directory: sdk().directory,
-          }),
-        })
-          .then((r) => (r.ok ? r.json() : null))
-          .catch(() => null)
-
-        if (previewRes?.logs && Array.isArray(previewRes.logs)) {
-          previewRes.logs.forEach((l: any) => store.addLog(l))
-        }
-
-        if (previewRes?.reviewable_files && Array.isArray(previewRes.reviewable_files)) {
-          store.setFiles(
-            previewRes.reviewable_files.map((d: any) => ({
-              path: d.path,
-              additions: d.insertions ?? 0,
-              deletions: d.deletions ?? 0,
-              status: (d.status as OcrReviewableFile["status"]) ?? "modified",
-              selected: true,
-            })),
+        const previewRes = await fetchPreview({ directory: sdk().directory })
+        const handled =
+          previewRes &&
+          applyPreview(
+            previewRes,
+            `OCR 过滤完成: 识别 ${previewRes.reviewable_files?.length ?? 0} 个待审查文件 (已排除 ${previewRes.excluded_count ?? 0} 个无关文件)`,
           )
-          store.addLog({
-            level: "success",
-            message: `OCR 过滤完成: 识别 ${previewRes.reviewable_files.length} 个待审查文件 (已排除 ${previewRes.excluded_count ?? 0} 个无关文件)`,
-          })
-        } else {
+
+        if (!handled) {
           const res = await sdk().api.vcs.diff({
             location: { directory: sdk().directory },
             mode: "working",
@@ -103,37 +121,19 @@ export function useOcrReview(props: UseOcrReviewProps) {
         }
       } else if (mode === "branch") {
         const targetRef = ref || store.state.defaultBranch || "dev"
-        const previewRes = await fetch(`${baseUrl}/ocr/preview`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            directory: sdk().directory,
-            from: targetRef,
-            to: "HEAD",
-          }),
+        const previewRes = await fetchPreview({
+          directory: sdk().directory,
+          from: targetRef,
+          to: "HEAD",
         })
-          .then((r) => (r.ok ? r.json() : null))
-          .catch(() => null)
-
-        if (previewRes?.logs && Array.isArray(previewRes.logs)) {
-          previewRes.logs.forEach((l: any) => store.addLog(l))
-        }
-
-        if (previewRes?.reviewable_files && Array.isArray(previewRes.reviewable_files)) {
-          store.setFiles(
-            previewRes.reviewable_files.map((d: any) => ({
-              path: d.path,
-              additions: d.insertions ?? 0,
-              deletions: d.deletions ?? 0,
-              status: (d.status as OcrReviewableFile["status"]) ?? "modified",
-              selected: true,
-            })),
+        const handled =
+          previewRes &&
+          applyPreview(
+            previewRes,
+            `分支比对完成: 识别 ${previewRes.reviewable_files?.length ?? 0} 个待审查文件 (对比 ${targetRef})`,
           )
-          store.addLog({
-            level: "success",
-            message: `分支比对完成: 识别 ${previewRes.reviewable_files.length} 个待审查文件 (对比 ${targetRef})`,
-          })
-        } else {
+
+        if (!handled) {
           const res = await sdk().api.vcs.diff({
             location: { directory: sdk().directory },
             mode: "branch",
@@ -156,39 +156,28 @@ export function useOcrReview(props: UseOcrReviewProps) {
         }
       } else if (mode === "commit") {
         const targetRef = ref || "HEAD~1"
-        const previewRes = await fetch(`${baseUrl}/ocr/preview`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            directory: sdk().directory,
-            commit: targetRef,
-          }),
+        const previewRes = await fetchPreview({
+          directory: sdk().directory,
+          commit: targetRef,
         })
-          .then((r) => (r.ok ? r.json() : null))
-          .catch(() => null)
-
-        if (previewRes?.logs && Array.isArray(previewRes.logs)) {
-          previewRes.logs.forEach((l: any) => store.addLog(l))
-        }
-
-        if (previewRes?.reviewable_files && Array.isArray(previewRes.reviewable_files)) {
-          store.setFiles(
-            previewRes.reviewable_files.map((d: any) => ({
-              path: d.path,
-              additions: d.insertions ?? 0,
-              deletions: d.deletions ?? 0,
-              status: (d.status as OcrReviewableFile["status"]) ?? "modified",
-              selected: true,
-            })),
+        const handled =
+          previewRes &&
+          applyPreview(
+            previewRes,
+            `提交比对完成: 识别 ${previewRes.reviewable_files?.length ?? 0} 个待审查文件 (提交: ${targetRef})`,
           )
-          store.addLog({
-            level: "success",
-            message: `提交比对完成: 识别 ${previewRes.reviewable_files.length} 个待审查文件 (提交: ${targetRef})`,
-          })
-        } else {
-          const res = await sdk().api.vcs.diff({
+
+        if (!handled) {
+          type VcsCommitDiffFn = (input: {
+            location: { directory?: string }
+            mode: "working" | "branch" | "commit"
+            ref?: string
+          }) => Promise<{ data?: Array<{ file: string; additions?: number; deletions?: number; status?: string }> }>
+
+          const diffFn = sdk().api.vcs.diff as unknown as VcsCommitDiffFn
+          const res = await diffFn({
             location: { directory: sdk().directory },
-            mode: "commit" as any,
+            mode: "commit",
             ref: targetRef,
           }).catch(() => null)
 
@@ -274,19 +263,19 @@ export function useOcrReview(props: UseOcrReviewProps) {
         }).catch(() => null)
 
         if (res && res.ok) {
-          const data = await res.json()
+          const data = (await res.json()) as OcrRulesResponse
           if (data?.logs && Array.isArray(data.logs)) {
-            data.logs.forEach((l: any) => store.addLog(l))
+            data.logs.forEach((l) => store.addLog(l))
           }
-          if (data && Array.isArray(data.groups) && data.groups.length > 0) {
+          if (data?.groups && Array.isArray(data.groups) && data.groups.length > 0) {
             store.setRuleGroups(
-              data.groups.map((g: any, idx: number) => ({
+              data.groups.map((g, idx: number) => ({
                 name: `规约匹配组 #${idx + 1} (${g.pattern})`,
                 files: g.files,
                 rules: [
                   {
                     id: `OCR-RULE-${idx + 1}`,
-                    name: `规则 [${g.source}] ${g.pattern}`,
+                    name: `规则 [${g.source ?? "project"}] ${g.pattern}`,
                     severity: "high",
                     description: g.rule || "由真实 OCR 二进制匹配生效的代码审查规约",
                   },
@@ -301,7 +290,12 @@ export function useOcrReview(props: UseOcrReviewProps) {
           }
         }
       }
-    } catch {}
+    } catch (err) {
+      store.addLog({
+        level: "warn",
+        message: `OCR 规约接口调用未返回可用结果，尝试加载本地规约配置: ${err instanceof Error ? err.message : String(err)}`,
+      })
+    }
 
     try {
       const res = await sdk()
@@ -311,7 +305,7 @@ export function useOcrReview(props: UseOcrReviewProps) {
 
       const rawContent = typeof res === "string" ? res : (res as { content?: string } | null)?.content
       if (rawContent) {
-        const parsed = JSON.parse(rawContent)
+        const parsed = JSON.parse(rawContent) as { rules?: OcrRuleGroup["rules"] }
         if (Array.isArray(parsed.rules)) {
           const defaultGroup: OcrRuleGroup = {
             name: "企业与项目规约",
@@ -326,7 +320,12 @@ export function useOcrReview(props: UseOcrReviewProps) {
           return
         }
       }
-    } catch {}
+    } catch (err) {
+      store.addLog({
+        level: "warn",
+        message: `未能加载本地 .opencodereview/rule.json，使用内置工程规范: ${err instanceof Error ? err.message : String(err)}`,
+      })
+    }
 
     // Fallback standard rules
     store.setRuleGroups([
@@ -362,10 +361,13 @@ export function useOcrReview(props: UseOcrReviewProps) {
     if (vcs) {
       store.setBranchInfo(vcs.branch, vcs.default_branch)
     }
-    store.addLog({ level: "info", message: "AICodeReview 引擎初始化完毕" })
-    void loadModeFiles()
-    void loadRules()
-    void loadCommitHistory()
+    // 仅在首次进入且未加载任何文件时初始化，切页签保留现有审查与探测状态，由人工选择触发
+    if (store.state.files.length === 0 && store.state.stage === "idle") {
+      store.addLog({ level: "info", message: "AICodeReview 引擎初始化完毕" })
+      void loadModeFiles()
+      void loadRules()
+      void loadCommitHistory()
+    }
   })
 
   const startReview = async () => {
@@ -409,19 +411,18 @@ export function useOcrReview(props: UseOcrReviewProps) {
           from: fromRef,
           to: toRef,
           commit: commitRef,
-          testMode: true,
         }),
       }).catch(() => null)
 
       store.setProgress(85, selectedFiles[selectedFiles.length - 1]?.path)
 
       if (res && res.ok) {
-        const data = await res.json()
+        const data = (await res.json()) as OcrReviewResponse
         if (data?.logs && Array.isArray(data.logs)) {
-          data.logs.forEach((l: any) => store.addLog(l))
+          data.logs.forEach((l) => store.addLog(l))
         }
 
-        if (data && Array.isArray(data.findings)) {
+        if (data?.findings && Array.isArray(data.findings)) {
           store.setProgress(100)
           store.setFindings(data.findings)
           if (data.summary) {
@@ -462,32 +463,134 @@ export function useOcrReview(props: UseOcrReviewProps) {
     store.setProgress(0)
   }
 
+  const persistDecision = async (
+    finding: OcrFinding,
+    status: "applied" | "discarded" | "false_positive",
+    reason?: string,
+  ) => {
+    const baseUrl = sdk().url || "http://127.0.0.1:4096"
+    try {
+      await fetch(`${baseUrl}/ocr/decision`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          directory: sdk().directory,
+          finding: {
+            file: finding.file,
+            line: finding.line,
+            ruleId: finding.ruleId,
+            issue: finding.issue,
+          },
+          status,
+          reason,
+        }),
+      })
+    } catch (err) {
+      console.warn("[useOcrReview] persistDecision error:", err)
+    }
+  }
+
   const applyFix = async (finding: OcrFinding) => {
     store.updateFindingStatus(finding.id, "applied")
     store.addLog({
-      level: "info",
-      message: `已提交针对 ${finding.file} L${finding.line} [${finding.ruleId}] 的修复建议至当前对话`,
+      level: "cmd",
+      message: `触发 Superpowers Bugfix 流程: ${finding.file} L${finding.line} [${finding.ruleId || ""}]`,
     })
+
+    void persistDecision(finding, "applied", "用户确认应用修复")
+
     const sid = props.sessionID()
-    if (sid && finding.recommendation) {
+    if (sid) {
+      const ext = finding.file.split(".").pop() || "ts"
+      const promptText = [
+        `/superpowers:systematic-debugging`,
+        `请基于 AICodeReview 审查建议，对以下代码缺陷执行系统化 Bugfix 修复流程：`,
+        ``,
+        `### 缺陷详情`,
+        `- **文件与位置**：\`${finding.file}:${finding.line}\``,
+        `- **规约编号**：\`${finding.ruleId || "N/A"}\`${finding.ruleName ? ` (${finding.ruleName})` : ""}`,
+        `- **严重等级**：\`${finding.severity.toUpperCase()}\``,
+        `- **问题判定**：${finding.issue}`,
+        ``,
+        `### 建议修复方案`,
+        `\`\`\`${ext}`,
+        finding.recommendation || "// 请根据缺陷判定与行内上下文实施严谨修复",
+        `\`\`\``,
+        ``,
+        `### Superpowers Bugfix 执行要求`,
+        `1. 运用 \`systematic-debugging\` 技能定位问题根因并复现；`,
+        `2. 运用 \`test-driven-development\` 补充测试用例并执行精准修复；`,
+        `3. 确保类型安全、零回归，修复后运行 \`verification-before-completion\` 校验。`,
+      ].join("\n")
+
       await sdk().client.session.prompt({
         sessionID: sid,
-        parts: [
-          {
-            type: "text",
-            text: `针对文件 ${finding.file} 第 ${finding.line} 行的审查意见 [${finding.ruleId}]，请直接应用以下修复建议：\n${finding.recommendation}`,
-          },
-        ],
+        parts: [{ type: "text", text: promptText }],
+      })
+    }
+  }
+
+  const applyAllFixes = async () => {
+    const openFindings = store.state.findings.filter((f) => f.status === "open")
+    if (openFindings.length === 0) return
+
+    store.addLog({
+      level: "cmd",
+      message: `一站式触发 ${openFindings.length} 处审查缺陷的 Superpowers Bugfix 流程`,
+    })
+
+    // 批量标记为已应用并落盘决策
+    for (const f of openFindings) {
+      store.updateFindingStatus(f.id, "applied")
+      void persistDecision(f, "applied", "一站式批量应用修复")
+    }
+
+    const sid = props.sessionID()
+    if (sid) {
+      const promptText = [
+        `/superpowers:systematic-debugging`,
+        `请一站式批量修复当前 AICodeReview 发现的 ${openFindings.length} 处代码缺陷（按严重级别 Critical -> High -> Medium -> Low 依次处理）：`,
+        ``,
+        ...openFindings.map((f, idx) => {
+          const ext = f.file.split(".").pop() || "ts"
+          const rec = f.recommendation ? `\n- **建议修复**：\n\`\`\`${ext}\n${f.recommendation}\n\`\`\`` : ""
+          return `#### [Defect #${idx + 1}] \`${f.file}:${f.line}\` [${f.severity.toUpperCase()}]\n- **规约**：\`${f.ruleId || "N/A"}\`${f.ruleName ? ` (${f.ruleName})` : ""}\n- **问题判定**：${f.issue}${rec}`
+        }),
+        ``,
+        `### Superpowers 批量修复执行要求`,
+        `1. 运用 \`systematic-debugging\` 定位各处根因，按优先级有序修复；`,
+        `2. 遵循 \`test-driven-development\`（TDD），每处关键修复编写或运行对应单元测试；`,
+        `3. 修复完毕后运行 \`verification-before-completion\` 进行整体质量与无回归校验。`,
+      ].join("\n")
+
+      await sdk().client.session.prompt({
+        sessionID: sid,
+        parts: [{ type: "text", text: promptText }],
+      })
+
+      store.addLog({
+        level: "success",
+        message: `已将全部 ${openFindings.length} 处审查建议一站式推入会话触发 Bugfix 流程`,
       })
     }
   }
 
   const discardFinding = (finding: OcrFinding) => {
     store.updateFindingStatus(finding.id, "discarded")
+    store.addLog({
+      level: "info",
+      message: `已忽略审查建议: ${finding.file}:${finding.line} [${finding.ruleId || ""}]`,
+    })
+    void persistDecision(finding, "discarded", "用户主动忽略")
   }
 
   const markFalsePositive = (finding: OcrFinding) => {
     store.updateFindingStatus(finding.id, "false_positive")
+    store.addLog({
+      level: "warn",
+      message: `已标记为误报: ${finding.file}:${finding.line} [${finding.ruleId || ""}]`,
+    })
+    void persistDecision(finding, "false_positive", "标记为误报/假阳性")
   }
 
   return {
@@ -495,6 +598,7 @@ export function useOcrReview(props: UseOcrReviewProps) {
     startReview,
     cancelReview,
     applyFix,
+    applyAllFixes,
     discardFinding,
     markFalsePositive,
     syncFilesFromDiffs,

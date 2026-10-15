@@ -2,6 +2,7 @@ import { spawn } from "node:child_process"
 import fs from "node:fs/promises"
 import path from "node:path"
 import { EmbeddedOcr } from "./embedded-bin"
+import { ReportGenerator } from "./report-generator"
 import type {
   DelegatePreviewResult,
   DelegateRuleResult,
@@ -10,6 +11,7 @@ import type {
   PreviewOptions,
   ReviewRunOptions,
   ReviewRunResult,
+  ReviewRunSummary,
   RuleGroup,
   RuleOptions,
 } from "./types"
@@ -269,6 +271,7 @@ export namespace OcrRunner {
     const jsonStr = extractJson(output.stdout)
     const result = JSON.parse(jsonStr) as DelegatePreviewResult
     result.logs = [
+      ...(result.logs ?? []),
       logOcrEvent(
         "info",
         `OCR 变更探测完成: 发现 ${result.reviewable_count} 个待审文件, 排除 ${result.excluded_count} 个非审文件 (基准: ${result.merge_base || "HEAD"})`,
@@ -312,9 +315,80 @@ export namespace OcrRunner {
     const jsonStr = extractJson(output.stdout)
     const result = JSON.parse(jsonStr) as DelegateRuleResult
     result.logs = [
+      ...(result.logs ?? []),
       logOcrEvent("info", `OCR 规约匹配成功: 命中 ${result.groups.length} 个项目规约组`),
     ]
     return result
+  }
+
+  export interface OcrDecisionEntry {
+    file: string
+    line: number
+    ruleId?: string
+    status: OcrFindingResult["status"]
+    updatedAt: string
+    reason?: string
+  }
+
+  export function computeFingerprint(finding: {
+    file: string
+    line: number
+    ruleId?: string
+    issue: string
+  }): string {
+    const cleanIssue = finding.issue.trim().replace(/\s+/g, "_").slice(0, 50)
+    return `${finding.file}:${finding.line}:${finding.ruleId || "NORULE"}:${cleanIssue}`
+  }
+
+  export async function loadDecisions(cwd: string): Promise<Record<string, OcrDecisionEntry>> {
+    const decisionsPath = path.join(cwd, ".opencodereview", "decisions.json")
+    try {
+      const content = await fs.readFile(decisionsPath, "utf-8")
+      const parsed = JSON.parse(content) as Record<string, OcrDecisionEntry>
+      return parsed && typeof parsed === "object" ? parsed : {}
+    } catch {
+      return {}
+    }
+  }
+
+  export async function saveDecision(
+    cwd: string,
+    finding: { file: string; line: number; ruleId?: string; issue: string },
+    status: OcrFindingResult["status"],
+    reason?: string,
+  ): Promise<void> {
+    const ocrDir = path.join(cwd, ".opencodereview")
+    await fs.mkdir(ocrDir, { recursive: true })
+    const decisions = await loadDecisions(cwd)
+    const fp = computeFingerprint(finding)
+    decisions[fp] = {
+      file: finding.file,
+      line: finding.line,
+      ruleId: finding.ruleId,
+      status,
+      updatedAt: new Date().toISOString(),
+      reason,
+    }
+    const decisionsPath = path.join(ocrDir, "decisions.json")
+    await fs.writeFile(decisionsPath, JSON.stringify(decisions, null, 2), "utf-8")
+    logOcrEvent("info", `记录审查决策 [${status.toUpperCase()}]: ${finding.file}:${finding.line} (${reason || "无附加说明"})`)
+  }
+
+  export function applyDecisions(
+    findings: OcrFindingResult[],
+    decisions: Record<string, OcrDecisionEntry>,
+  ): OcrFindingResult[] {
+    return findings.map((f) => {
+      const fp = computeFingerprint(f)
+      const existing = decisions[fp]
+      if (existing) {
+        return {
+          ...f,
+          status: existing.status,
+        }
+      }
+      return f
+    })
   }
 
   export async function runReview(cwd: string, options?: ReviewRunOptions): Promise<ReviewRunResult> {
@@ -327,13 +401,22 @@ export namespace OcrRunner {
 
     if (!targetFiles || targetFiles.length === 0) {
       logOcrEvent("info", "未检测到可审查的变更文件，流程直接通过")
+      const summary = {
+        score: 100,
+        verdict: "passed" as const,
+        counts: { critical: 0, high: 0, medium: 0, low: 0 },
+      }
+      try {
+        await ReportGenerator.writeReport(cwd, {
+          findings: [],
+          summary,
+          mode: options?.from ? "branch" : options?.commit ? "commit" : "uncommitted",
+          targetRef: options?.from || options?.commit,
+        })
+      } catch {}
       return {
         findings: [],
-        summary: {
-          score: 100,
-          verdict: "passed",
-          counts: { critical: 0, high: 0, medium: 0, low: 0 },
-        },
+        summary,
         logs: inMemoryLogs.slice(-5),
       }
     }
@@ -356,27 +439,52 @@ export namespace OcrRunner {
       allFindings.push(...fileFindings)
     }
 
+    // 加载已有决策进行幂等性比对与状态继承（已标缺陷不再重复扣分）
+    const decisions = await loadDecisions(cwd)
+    const processedFindings = applyDecisions(allFindings, decisions)
+
+    // 仅针对仍处于待处理 (open) 状态的缺陷进行扣分与门禁判定
+    const openFindings = processedFindings.filter((f) => f.status === "open")
     const counts = {
-      critical: allFindings.filter((f) => f.severity === "critical").length,
-      high: allFindings.filter((f) => f.severity === "high").length,
-      medium: allFindings.filter((f) => f.severity === "medium").length,
-      low: allFindings.filter((f) => f.severity === "low").length,
+      critical: openFindings.filter((f) => f.severity === "critical").length,
+      high: openFindings.filter((f) => f.severity === "high").length,
+      medium: openFindings.filter((f) => f.severity === "medium").length,
+      low: openFindings.filter((f) => f.severity === "low").length,
     }
 
     const penalty = counts.critical * 25 + counts.high * 15 + counts.medium * 5 + counts.low * 2
     const score = Math.max(20, 100 - penalty)
-    const verdict =
+    const verdict: ReviewRunSummary["verdict"] =
       counts.critical > 0 ? "blocked" : counts.high > 0 || counts.medium > 2 ? "needs_fix" : "passed"
 
-    logOcrEvent("success", `OCR 审查完成: 综合质量得分 ${score} 分 [${verdict.toUpperCase()}]，发现缺陷: 严重 ${counts.critical} / 高危 ${counts.high} / 中危 ${counts.medium} / 低危 ${counts.low}`)
+    const summary: ReviewRunSummary = {
+      score,
+      verdict,
+      counts,
+    }
+
+    // 自动生成与刷新 Markdown 审查报告
+    try {
+      const { latestPath } = await ReportGenerator.writeReport(cwd, {
+        findings: processedFindings,
+        summary,
+        mode: options?.from ? "branch" : options?.commit ? "commit" : "uncommitted",
+        targetRef: options?.from || options?.commit,
+        filesCount: targetFiles.length,
+      })
+      logOcrEvent("success", `已生成 Markdown 审查报告: ${latestPath}`)
+    } catch (err) {
+      logOcrEvent("warn", `生成 Markdown 审查报告异常: ${err instanceof Error ? err.message : String(err)}`)
+    }
+
+    logOcrEvent(
+      "success",
+      `OCR 审查完成: 综合质量得分 ${score} 分 [${verdict.toUpperCase()}]，发现缺陷: 共 ${processedFindings.length} 处 (待处理: 严重 ${counts.critical} / 高危 ${counts.high} / 中危 ${counts.medium} / 低危 ${counts.low})`,
+    )
 
     return {
-      findings: allFindings,
-      summary: {
-        score,
-        verdict,
-        counts,
-      },
+      findings: processedFindings,
+      summary,
       logs: inMemoryLogs.slice(-10),
     }
   }

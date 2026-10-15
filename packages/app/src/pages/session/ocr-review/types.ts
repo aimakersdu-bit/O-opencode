@@ -93,3 +93,40 @@ export interface OcrReviewState {
   logs: OcrLogEntry[]
   isLogsOpen: boolean
 }
+
+export interface OcrPreviewResponse {
+  schema_version?: string
+  mode?: string
+  repository?: string
+  merge_base?: string
+  total_files?: number
+  reviewable_count?: number
+  excluded_count?: number
+  reviewable_files?: Array<{
+    path: string
+    insertions?: number
+    deletions?: number
+    status?: string
+    old_path?: string
+  }>
+  logs?: OcrLogEntry[]
+}
+
+export interface OcrRulesResponse {
+  schema_version?: string
+  groups?: Array<{
+    group_id?: number
+    source?: string
+    pattern: string
+    files: string[]
+    rule?: string
+  }>
+  logs?: OcrLogEntry[]
+}
+
+export interface OcrReviewResponse {
+  findings?: OcrFinding[]
+  summary?: OcrReviewSummary
+  logs?: OcrLogEntry[]
+}
+

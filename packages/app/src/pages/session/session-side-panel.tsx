@@ -1,4 +1,4 @@
-import { For, Match, Show, Switch, createEffect, createMemo, onCleanup, type JSX } from "solid-js"
+import { For, Match, Show, Switch, createEffect, createMemo, createSignal, onCleanup, type JSX } from "solid-js"
 import { createStore } from "solid-js/store"
 import { createMediaQuery } from "@solid-primitives/media"
 import { DragDropProvider as DndKitProvider, PointerSensor } from "@dnd-kit/solid"
@@ -216,6 +216,13 @@ export function SessionSidePanel(props: {
   const openedTabs = tabState.openedTabs
   const activeTab = tabState.activeTab
   const activeFileTab = tabState.activeFileTab
+
+  const [ocrMounted, setOcrMounted] = createSignal(false)
+  createEffect(() => {
+    if (activeTab() === "ocr") {
+      setOcrMounted(true)
+    }
+  })
 
   const fileTreeTab = () => layout.fileTree.tab()
 
@@ -516,25 +523,27 @@ export function SessionSidePanel(props: {
                             </div>
                           </Show>
 
-                          <div
-                            id={ocrTabPanelID}
-                            role="tabpanel"
-                            aria-labelledby={ocrTabID}
-                            data-slot="tabs-content"
-                            class="flex flex-col h-full overflow-hidden contain-strict"
-                            classList={{ hidden: activeTab() !== "ocr" }}
-                            inert={activeTab() !== "ocr" || undefined}
-                          >
-                            <OcrReviewPanel
-                              diffs={props.diffs}
-                              sessionID={() => params.id ?? ""}
-                              onViewFile={(filePath) => {
-                                props.focusReviewDiff(filePath)
-                                openTab(file.tab(filePath))
-                              }}
-                              onViewFinding={handleViewFinding}
-                            />
-                          </div>
+                          <Show when={ocrMounted()}>
+                            <div
+                              id={ocrTabPanelID}
+                              role="tabpanel"
+                              aria-labelledby={ocrTabID}
+                              data-slot="tabs-content"
+                              class="flex flex-col h-full overflow-hidden contain-strict"
+                              classList={{ hidden: activeTab() !== "ocr" }}
+                              inert={activeTab() !== "ocr" || undefined}
+                            >
+                              <OcrReviewPanel
+                                diffs={props.diffs}
+                                sessionID={() => params.id ?? ""}
+                                onViewFile={(filePath) => {
+                                  props.focusReviewDiff(filePath)
+                                  openTab(file.tab(filePath))
+                                }}
+                                onViewFinding={handleViewFinding}
+                              />
+                            </div>
+                          </Show>
 
                           <Show when={activeTab() === "empty"}>
                             <Tabs.Content value="empty" class="flex flex-col h-full overflow-hidden contain-strict">
@@ -774,25 +783,27 @@ export function SessionSidePanel(props: {
                           </div>
                         </Show>
 
-                        <div
-                          id={ocrTabPanelID}
-                          role="tabpanel"
-                          aria-labelledby={ocrTabID}
-                          data-slot="tabs-content"
-                          class="flex flex-col h-full overflow-hidden contain-strict"
-                          classList={{ hidden: activeTab() !== "ocr" }}
-                          inert={activeTab() !== "ocr" || undefined}
-                        >
-                          <OcrReviewPanel
-                            diffs={props.diffs}
-                            sessionID={() => params.id ?? ""}
-                            onViewFile={(filePath) => {
-                              props.focusReviewDiff(filePath)
-                              openTab(file.tab(filePath))
-                            }}
-                            onViewFinding={handleViewFinding}
-                          />
-                        </div>
+                        <Show when={ocrMounted()}>
+                          <div
+                            id={ocrTabPanelID}
+                            role="tabpanel"
+                            aria-labelledby={ocrTabID}
+                            data-slot="tabs-content"
+                            class="flex flex-col h-full overflow-hidden contain-strict"
+                            classList={{ hidden: activeTab() !== "ocr" }}
+                            inert={activeTab() !== "ocr" || undefined}
+                          >
+                            <OcrReviewPanel
+                              diffs={props.diffs}
+                              sessionID={() => params.id ?? ""}
+                              onViewFile={(filePath) => {
+                                props.focusReviewDiff(filePath)
+                                openTab(file.tab(filePath))
+                              }}
+                              onViewFinding={handleViewFinding}
+                            />
+                          </div>
+                        </Show>
 
                         <Show when={activeTab() === "empty"}>
                           <Tabs.Content value="empty" class="flex flex-col h-full overflow-hidden contain-strict">

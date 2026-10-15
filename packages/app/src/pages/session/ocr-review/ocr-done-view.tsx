@@ -9,6 +9,7 @@ export interface OcrDoneViewProps {
   store: OcrReviewStore
   onRereview: () => void
   onApplyFix: (finding: OcrFinding) => void
+  onApplyAllFixes?: () => void
   onDiscard: (finding: OcrFinding) => void
   onMarkFalsePositive: (finding: OcrFinding) => void
   onViewFile?: (file: string) => void
@@ -70,10 +71,25 @@ export function OcrDoneView(props: OcrDoneViewProps) {
                 </div>
               </div>
 
-              <Button size="small" variant="secondary" onClick={props.onRereview} class="flex items-center gap-1.5 text-xs">
-                <Icon name="arrow-undo-down" class="size-3.5" />
-                <span>重新复审</span>
-              </Button>
+              <div class="flex items-center gap-2 shrink-0">
+                <Show when={unresolvedCount() > 0 && props.onApplyAllFixes}>
+                  <Button
+                    size="small"
+                    variant="primary"
+                    onClick={props.onApplyAllFixes}
+                    class="flex items-center gap-1.5 text-xs font-semibold cursor-pointer shadow-xs"
+                    title="一站式将全部待处理缺陷生成 Superpowers Bugfix 任务并发起修复"
+                  >
+                    <Icon name="edit" class="size-3.5" />
+                    <span>一站应用修复 ({unresolvedCount()})</span>
+                  </Button>
+                </Show>
+
+                <Button size="small" variant="secondary" onClick={props.onRereview} class="flex items-center gap-1.5 text-xs">
+                  <Icon name="arrow-undo-down" class="size-3.5" />
+                  <span>重新复审</span>
+                </Button>
+              </div>
             </div>
 
             {/* 统计指标网格 */}

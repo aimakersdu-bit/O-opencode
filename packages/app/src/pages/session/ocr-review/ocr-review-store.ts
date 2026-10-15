@@ -152,3 +152,18 @@ export function createOcrReviewStore() {
 }
 
 export type OcrReviewStore = ReturnType<typeof createOcrReviewStore>
+
+const sessionStoreCache = new Map<string, OcrReviewStore>()
+
+export function getOrCreateOcrReviewStore(sessionID: string = "default"): OcrReviewStore {
+  const existing = sessionStoreCache.get(sessionID)
+  if (existing) return existing
+  const created = createOcrReviewStore()
+  sessionStoreCache.set(sessionID, created)
+  return created
+}
+
+export function clearOcrReviewStore(sessionID: string) {
+  sessionStoreCache.delete(sessionID)
+}
+

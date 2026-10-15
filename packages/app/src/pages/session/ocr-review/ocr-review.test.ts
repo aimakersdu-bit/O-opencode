@@ -244,6 +244,79 @@ describe("OcrReviewStore", () => {
     store.clearLogs()
     expect(store.state.logs.length).toBe(0)
   })
+
+  it("persists review state by sessionID across mounts to prevent unwanted re-reviews", () => {
+    const { getOrCreateOcrReviewStore, clearOcrReviewStore } = require("./ocr-review-store")
+    const testSessionID = "test-session-persist-1"
+    clearOcrReviewStore(testSessionID)
+
+    const store1 = getOrCreateOcrReviewStore(testSessionID)
+    store1.setStage("done")
+    store1.setFindings([
+      {
+        id: "f-1",
+        file: "src/index.ts",
+        line: 10,
+        severity: "critical",
+        issue: "Critical bug",
+        status: "open",
+      },
+    ])
+    expect(store1.state.stage).toBe("done")
+    expect(store1.state.findings.length).toBe(1)
+
+    // Simulate switching tabs or remounting panel in same session
+    const store2 = getOrCreateOcrReviewStore(testSessionID)
+    expect(store2).toBe(store1)
+    expect(store2.state.stage).toBe("done")
+    expect(store2.state.findings[0]?.issue).toBe("Critical bug")
+  })
+
+  it("handles batch status transitions for applyAllFixes", () => {
+    const store = createOcrReviewStore()
+    store.setFindings([
+      {
+        id: "f-1",
+        file: "src/a.ts",
+        line: 10,
+        severity: "critical",
+        issue: "Secret exposed",
+        recommendation: "Remove secret",
+        status: "open",
+      },
+      {
+        id: "f-2",
+        file: "src/b.ts",
+        line: 20,
+        severity: "high",
+        issue: "Unhandled exception",
+        recommendation: "Add try catch",
+        status: "open",
+      },
+      {
+        id: "f-3",
+        file: "src/c.ts",
+        line: 30,
+        severity: "low",
+        issue: "Missing comment",
+        status: "discarded",
+      },
+    ])
+
+    // Find open findings eligible for batch fix
+    const openFindings = store.state.findings.filter((f) => f.status === "open")
+    expect(openFindings.length).toBe(2)
+
+    // Mark all open as applied
+    for (const f of openFindings) {
+      store.updateFindingStatus(f.id, "applied")
+    }
+
+    const remainingOpen = store.state.findings.filter((f) => f.status === "open")
+    expect(remainingOpen.length).toBe(0)
+    expect(store.state.findings.filter((f) => f.status === "applied").length).toBe(2)
+    expect(store.state.findings.filter((f) => f.status === "discarded").length).toBe(1)
+  })
 })
 
 

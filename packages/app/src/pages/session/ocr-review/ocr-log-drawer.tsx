@@ -8,7 +8,7 @@ export interface OcrLogDrawerProps {
 }
 
 export function OcrLogDrawer(props: OcrLogDrawerProps) {
-  let logContainerRef: HTMLDivElement | undefined
+  const [logContainer, setLogContainer] = createSignal<HTMLDivElement | null>(null)
   const [copied, setCopied] = createSignal(false)
   const [expandedDetails, setExpandedDetails] = createSignal<Record<string, boolean>>({})
 
@@ -18,12 +18,11 @@ export function OcrLogDrawer(props: OcrLogDrawerProps) {
 
   // Auto-scroll to bottom when new logs arrive if drawer is open
   createEffect(() => {
-    if (isOpen() && logContainerRef) {
-      const _ = logs().length
+    const el = logContainer()
+    const _ = logs().length
+    if (isOpen() && el) {
       queueMicrotask(() => {
-        if (logContainerRef) {
-          logContainerRef.scrollTop = logContainerRef.scrollHeight
-        }
+        el.scrollTop = el.scrollHeight
       })
     }
   })
@@ -135,7 +134,7 @@ export function OcrLogDrawer(props: OcrLogDrawerProps) {
       {/* 展开的日志视窗内容区 */}
       <Show when={isOpen()}>
         <div
-          ref={logContainerRef}
+          ref={setLogContainer}
           data-testid="ocr-log-content-area"
           class="h-56 overflow-y-auto px-3 py-2 space-y-1.5 bg-[#090b10] text-zinc-300"
         >
