@@ -390,7 +390,7 @@ export function useOcrReview(props: UseOcrReviewProps) {
 
     store.addLog({
       level: "cmd",
-      message: `$ ocr review --files ${targetFiles.length}个文件`,
+      message: `$ ocr review --format json (delegate 委托模式: 复用 OpenCode 模型)`,
     })
     store.addLog({
       level: "info",

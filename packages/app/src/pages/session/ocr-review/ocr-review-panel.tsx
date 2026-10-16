@@ -43,7 +43,7 @@ export function OcrReviewPanel(props: OcrReviewPanelProps) {
             <Icon name="terminal" class="size-3" />
             <span>日志</span>
             <Show when={ocr.state.logs.length > 0}>
-              <span class="px-1 text-[10px] rounded-full bg-zinc-800 text-zinc-300 font-mono">
+              <span class="px-1 text-[10px] rounded-full bg-surface-base text-text-strong border border-border-base font-mono">
                 {ocr.state.logs.length}
               </span>
             </Show>

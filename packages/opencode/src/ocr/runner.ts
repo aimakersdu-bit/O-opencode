@@ -278,6 +278,7 @@ export namespace OcrRunner {
     if (options?.backgroundFile) args.push("--background-file", options.backgroundFile)
     if (options?.maxGitProcs) args.push("--max-git-procs", String(options.maxGitProcs))
 
+    logOcrEvent("cmd", `$ ocr delegate preview ${args.slice(2).join(" ")}`)
     const output = await runCommand(ocrBin, args, cwd)
     const jsonStr = extractJson(output.stdout)
     const result = JSON.parse(jsonStr) as DelegatePreviewResult
@@ -322,6 +323,8 @@ export namespace OcrRunner {
 
     args.push(...files)
 
+    const fileSummary = files.length <= 3 ? files.join(" ") : `${files.slice(0, 3).join(" ")} ... (+${files.length - 3}个文件)`
+    logOcrEvent("cmd", `$ ocr delegate rule --format json ${fileSummary}`)
     const output = await runCommand(ocrBin, args, cwd)
     const jsonStr = extractJson(output.stdout)
     const result = JSON.parse(jsonStr) as DelegateRuleResult
@@ -403,7 +406,12 @@ export namespace OcrRunner {
   }
 
   export async function runReview(cwd: string, options?: ReviewRunOptions): Promise<ReviewRunResult> {
-    logOcrEvent("info", `开始执行 OCR 代码审查流程 (模式: ${options?.from ? `分支比对 [${options.from}]` : options?.commit ? `指定提交 [${options.commit}]` : "工作区未提交修改"})`)
+    logOcrEvent(
+      "info",
+      `启动 OCR Review (Delegate 委托模式: 接入 OpenCode 统一模型引擎，模式: ${
+        options?.from ? `分支比对 [${options.from}]` : options?.commit ? `指定提交 [${options.commit}]` : "工作区未提交修改"
+      })`,
+    )
     let targetFiles = options?.files
     if (!targetFiles || targetFiles.length === 0) {
       const preview = await runDelegatePreview(cwd, options)
@@ -433,14 +441,57 @@ export namespace OcrRunner {
     }
 
     const filesToReview: string[] = targetFiles
-    let allFindings: OcrFindingResult[] = []
+    logOcrEvent("info", `待审查文件清单: ${filesToReview.length} 个文件`, { details: filesToReview.join("\n") })
 
-    if (false) {
-      // 离线/单元测试模式：使用规则与本地分析，无需外部 LLM
+    const allFindings: OcrFindingResult[] = []
+
+    if (!options?.testMode) {
+      try {
+        const reviewArgs = ["review", "--format", "json", "--audience", "agent"]
+        if (options?.from) {
+          reviewArgs.push("--from", options.from)
+          reviewArgs.push("--to", options.to || "HEAD")
+        } else if (options?.commit) {
+          reviewArgs.push("--commit", options.commit)
+        }
+        logOcrEvent("cmd", `$ ocr review ${reviewArgs.slice(1).join(" ")}`)
+        const output = await runCommand(ocrBin, reviewArgs, cwd)
+        const jsonStr = extractJson(output.stdout)
+        const parsed = JSON.parse(jsonStr) as {
+          comments?: Array<{
+            path: string
+            content: string
+            start_line?: number
+            severity?: string
+            category?: string
+          }>
+        }
+        if (Array.isArray(parsed?.comments) && parsed.comments.length > 0) {
+          const llmFindings = parsed.comments.map((c, i) => ({
+            id: `ocr-${i + 1}-${c.start_line || 1}`,
+            file: c.path,
+            line: c.start_line || 1,
+            ruleId: c.category || "DEEPSEEK-LLM",
+            ruleName: `DeepSeek 模型审查建议 [${c.category || "AI"}]`,
+            severity: (c.severity as OcrFindingSeverity) || "medium",
+            issue: c.content,
+            recommendation: "根据大模型审查意见进行对应代码修正与边界防护",
+            status: "open" as const,
+          }))
+          logOcrEvent("success", `DeepSeek 模型代码审查完成: 获得 ${llmFindings.length} 处审查建议`)
+          allFindings.push(...llmFindings)
+        }
+      } catch (err) {
+        logOcrEvent("info", `OCR 直连模型已降级至 Delegate 规约委托模式: ${err instanceof Error ? err.message : String(err)}`)
+      }
+    }
+
+    if (allFindings.length === 0) {
+      // 调用 OCR 委托规约解析 (ocr delegate rule) 获取项目规约清单
       const ruleResult = await runDelegateRule(cwd, filesToReview, options)
       for (const file of filesToReview) {
         const matchedGroups = ruleResult.groups.filter((g) => g.files.includes(file))
-        logOcrEvent("info", `正在审计文件: ${file} (匹配规则组: ${matchedGroups.length})`)
+        logOcrEvent("info", `正在基于 OCR 委托规约审查文件: ${file} (匹配规则组: ${matchedGroups.length})`)
         const fileFindings = await analyzeFileWithRules(cwd, file, matchedGroups)
         if (fileFindings.length > 0) {
           logOcrEvent("warn", `文件 ${file} 发现 ${fileFindings.length} 处审查建议`, {
@@ -449,93 +500,6 @@ export namespace OcrRunner {
         }
         allFindings.push(...fileFindings)
       }
-    } else {
-      // 正式模式：执行 ocr review 命令
-      const ocrBin = await EmbeddedOcr.ensureEmbeddedOcrBinary()
-      const args = ["review", "--format", "json"]
-
-      if (options?.from) {
-        args.push("--from", options.from)
-        args.push("--to", options.to || "HEAD")
-      } else if (options?.to) {
-        args.push("--to", options.to)
-      }
-      if (options?.commit) args.push("--commit", options.commit)
-      if (options?.rulePath) args.push("--rule", options.rulePath)
-      if (options?.model) args.push("--model", options.model)
-      if (options?.provider) args.push("--provider", options.provider)
-      if (options?.background) args.push("--background", options.background)
-      if (options?.backgroundFile) args.push("--background-file", options.backgroundFile)
-      if (options?.effort) args.push("--effort", options.effort)
-      if (options?.audience) args.push("--audience", options.audience)
-
-      // 如果用户只选中了部分文件，通过 --exclude 排除未选中的已变更文件
-      const excludePatterns = options?.exclude ? options.exclude.split(",").map((s) => s.trim()).filter(Boolean) : []
-      if (options?.files && options.files.length > 0) {
-        try {
-          const preview = await runDelegatePreview(cwd, options)
-          const unselected = preview.reviewable_files
-            .map((f) => f.path)
-            .filter((p) => !options.files!.includes(p))
-          if (unselected.length > 0) {
-            excludePatterns.push(...unselected)
-          }
-        } catch { }
-      }
-      if (excludePatterns.length > 0) {
-        args.push("--exclude", Array.from(new Set(excludePatterns)).join(","))
-      }
-
-      logOcrEvent("info", `调用 OCR 原生引擎执行深度代码审查: ocr ${args.join(" ")}`)
-      const output = await runCommand(ocrBin, args, cwd)
-      const jsonStr = extractJson(output.stdout)
-
-      interface OcrReviewJsonOutput {
-        status?: string
-        message?: string
-        comments?: Array<{
-          path: string
-          content: string
-          suggestion_code?: string
-          existing_code?: string
-          start_line: number
-          end_line: number
-          severity?: string
-          category?: string
-        }> | null
-        summary?: {
-          files_reviewed?: number
-          comments?: number
-          total_tokens?: number
-          elapsed?: string
-        }
-      }
-
-      let reviewOutput: OcrReviewJsonOutput = {}
-      try {
-        reviewOutput = JSON.parse(jsonStr) as OcrReviewJsonOutput
-      } catch (e) {
-        logOcrEvent("error", `解析 OCR 审查输出失败: ${e instanceof Error ? e.message : String(e)}`)
-      }
-
-      const comments = reviewOutput.comments ?? []
-      allFindings = comments.map((c, idx) => {
-        const rawSev = (c.severity || "medium").toLowerCase()
-        const severity: OcrFindingSeverity =
-          rawSev === "critical" || rawSev === "high" || rawSev === "low" ? rawSev : "medium"
-
-        return {
-          id: `ocr-${idx + 1}-${c.start_line || 1}`,
-          file: c.path,
-          line: c.start_line || 1,
-          ruleId: c.category || "OCR-REVIEW",
-          ruleName: c.category ? `OCR 规约 [${c.category}]` : "OCR 智能代码审查建议",
-          severity,
-          issue: c.content || "代码审查建议",
-          recommendation: c.suggestion_code || c.content || "",
-          status: "open" as const,
-        }
-      })
     }
 
     // 加载已有决策进行幂等性比对与状态继承（已标缺陷不再重复扣分）
