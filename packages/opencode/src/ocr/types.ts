@@ -79,13 +79,15 @@ export interface RuleOptions {
   maxGitProcs?: number
 }
 
+export type OcrFindingSeverity = "critical" | "high" | "medium" | "low"
+
 export interface OcrFindingResult {
   id: string
   file: string
   line: number
   ruleId: string
   ruleName: string
-  severity: "critical" | "high" | "medium" | "low"
+  severity: OcrFindingSeverity
   issue: string
   recommendation?: string
   status: "open" | "applied" | "discarded" | "false_positive"

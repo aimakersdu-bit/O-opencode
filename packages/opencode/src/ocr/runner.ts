@@ -7,6 +7,7 @@ import type {
   DelegatePreviewResult,
   DelegateRuleResult,
   OcrFindingResult,
+  OcrFindingSeverity,
   OcrLogEntry,
   PreviewOptions,
   ReviewRunOptions,
@@ -431,12 +432,13 @@ export namespace OcrRunner {
       }
     }
 
+    const filesToReview: string[] = targetFiles
     let allFindings: OcrFindingResult[] = []
 
     if (false) {
       // 离线/单元测试模式：使用规则与本地分析，无需外部 LLM
-      const ruleResult = await runDelegateRule(cwd, targetFiles, options)
-      for (const file of targetFiles) {
+      const ruleResult = await runDelegateRule(cwd, filesToReview, options)
+      for (const file of filesToReview) {
         const matchedGroups = ruleResult.groups.filter((g) => g.files.includes(file))
         logOcrEvent("info", `正在审计文件: ${file} (匹配规则组: ${matchedGroups.length})`)
         const fileFindings = await analyzeFileWithRules(cwd, file, matchedGroups)
