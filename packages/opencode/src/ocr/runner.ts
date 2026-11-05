@@ -455,6 +455,7 @@ export namespace OcrRunner {
           reviewArgs.push("--commit", options.commit)
         }
         logOcrEvent("cmd", `$ ocr review ${reviewArgs.slice(1).join(" ")}`)
+        const ocrBin = await EmbeddedOcr.ensureEmbeddedOcrBinary()
         const output = await runCommand(ocrBin, reviewArgs, cwd)
         const jsonStr = extractJson(output.stdout)
         const parsed = JSON.parse(jsonStr) as {

@@ -41,11 +41,46 @@ export function upstreamURL(path: string) {
   return new URL(path, UI_UPSTREAM).toString()
 }
 
-export function embeddedUI(disableEmbeddedWebUi: boolean) {
+import nodeFs from "node:fs"
+import nodePath from "node:path"
+
+export function embeddedUI(disableEmbeddedWebUi: boolean): Promise<Record<string, string> | null> {
   if (disableEmbeddedWebUi) return Promise.resolve(null)
-  return (embeddedUIPromise ??=
-    // @ts-expect-error - generated file at build time
-    import("opencode-web-ui.gen.ts").then((module) => module.default as Record<string, string>).catch(() => null))
+  return (embeddedUIPromise ??= (async () => {
+    try {
+      // @ts-expect-error - generated file at build time
+      const module = await import("opencode-web-ui.gen.ts")
+      if (module.default) return module.default as Record<string, string>
+    } catch {}
+
+    const localDist = nodePath.resolve(__dirname, "../../../../app/dist")
+    const fallbackDist = nodePath.resolve(process.cwd(), "packages/app/dist")
+    const distPath = nodeFs.existsSync(nodePath.join(localDist, "index.html"))
+      ? localDist
+      : nodeFs.existsSync(nodePath.join(fallbackDist, "index.html"))
+      ? fallbackDist
+      : null
+
+    if (distPath) {
+      const map: Record<string, string> = {}
+      const scanDir = (dir: string, base: string) => {
+        const entries = nodeFs.readdirSync(dir, { withFileTypes: true })
+        for (const entry of entries) {
+          const fullPath = nodePath.join(dir, entry.name)
+          const relPath = nodePath.join(base, entry.name).replace(/\\/g, "/")
+          if (entry.isDirectory()) {
+            scanDir(fullPath, relPath)
+          } else if (entry.isFile()) {
+            map[relPath] = fullPath
+          }
+        }
+      }
+      scanDir(distPath, "")
+      return map
+    }
+
+    return null
+  })())
 }
 
 function notFound() {

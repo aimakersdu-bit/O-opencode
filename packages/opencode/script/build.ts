@@ -27,7 +27,12 @@ const createEmbeddedWebUIBundle = async () => {
   console.log(`Building Web UI to embed in the binary`)
   const appDir = path.join(import.meta.dirname, "../../app")
   const dist = path.join(appDir, "dist")
-  await $`OPENCODE_CHANNEL=${Script.channel} bun run --cwd ${appDir} build`
+  const rebuildWebUi = process.argv.includes("--rebuild-web-ui")
+  if (rebuildWebUi || !(await Bun.file(path.join(dist, "index.html")).exists())) {
+    await $`OPENCODE_CHANNEL=${Script.channel} bun run --cwd ${appDir} build`
+  } else {
+    console.log(`Reusing existing Web UI build from ${dist}`)
+  }
   const files = (await Array.fromAsync(new Bun.Glob("**/*").scan({ cwd: dist })))
     .map((file) => file.replaceAll("\\", "/"))
     .filter((file) => !file.endsWith(".map"))
@@ -113,7 +118,16 @@ const allTargets: {
   },
 ]
 
-const targets = singleFlag
+const targetArg = process.argv.find((arg) => arg.startsWith("--target="))?.slice("--target=".length)
+const selectedTargetNames = targetArg ? targetArg.split(",") : null
+
+const targets = selectedTargetNames
+  ? allTargets.filter((item) => {
+      const name = `${item.os === "win32" ? "windows" : item.os}-${item.arch}${item.avx2 === false ? "-baseline" : ""}${item.abi ? `-${item.abi}` : ""}`
+      const simpleName = `${item.os === "win32" ? "windows" : item.os}-${item.arch}`
+      return selectedTargetNames.includes(name) || selectedTargetNames.includes(simpleName)
+    })
+  : singleFlag
   ? allTargets.filter((item) => {
       if (item.os !== process.platform || item.arch !== process.arch) {
         return false
@@ -134,7 +148,9 @@ const targets = singleFlag
     })
   : allTargets
 
-await $`rm -rf dist`
+if (!selectedTargetNames) {
+  await $`rm -rf dist`
+}
 
 const binaries: Record<string, string> = {}
 if (!skipInstall) {

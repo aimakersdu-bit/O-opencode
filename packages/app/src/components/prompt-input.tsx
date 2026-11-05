@@ -342,9 +342,9 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
         selection ??
         (item.selection
           ? ({
-              start: item.selection.startLine,
-              end: item.selection.endLine,
-            } satisfies SelectedLineRange)
+            start: item.selection.startLine,
+            end: item.selection.endLine,
+          } satisfies SelectedLineRange)
           : undefined)
       if (!nextSelection) return []
 
@@ -891,15 +891,15 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
       const source =
         file.dataset.sourceType === "resource" && file.dataset.sourceClientName && file.dataset.sourceUri
           ? {
-              type: "resource" as const,
-              text: {
-                value: content,
-                start: position,
-                end: position + content.length,
-              },
-              clientName: file.dataset.sourceClientName,
-              uri: file.dataset.sourceUri,
-            }
+            type: "resource" as const,
+            text: {
+              value: content,
+              start: position,
+              end: position + content.length,
+            },
+            clientName: file.dataset.sourceClientName,
+            uri: file.dataset.sourceUri,
+          }
           : undefined
       parts.push({
         type: "file",
