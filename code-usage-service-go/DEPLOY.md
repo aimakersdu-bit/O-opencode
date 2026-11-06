@@ -244,3 +244,77 @@ bun run script/build.ts --single --skip-install
 ./dist/cli-darwin-x64/bin/opencode --version
 ./dist/cli-darwin-x64/bin/opencode --help
 ```
+
+---
+
+## 七、 ECS Nginx 统一网关配置 (供客户端与桌面端公网访问)
+
+由于阿里云 ECS 安全组开放了标准 HTTP 端口 `80`，为了避免外部客户端因 `8091/8092` 端口未在安全组放行而无法连接的问题，在 ECS Nginx 上配置了统一反向代理，将后台各服务汇聚至 `http://8.160.163.69`：
+
+- **配置文件**: `/etc/nginx/conf.d/opencode-services.conf`
+
+```nginx
+server {
+    listen 80 default_server;
+    listen [::]:80 default_server;
+    server_name _;
+
+    # 1. 代码用量上报与 LDAP 登录鉴权 (指向 code-usage-service-go: 8091)
+    location /api/opencode/ {
+        proxy_pass http://127.0.0.1:8091;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_read_timeout 60s;
+    }
+
+    # 2. 模型平台路由与密钥获取 (指向 mock-server: 8092)
+    location /api/v1/integrations/ {
+        proxy_pass http://127.0.0.1:8092;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_read_timeout 120s;
+    }
+
+    # 3. 模型平台流式对话补全 (指向 mock-server: 8092)
+    location /v1/chat/completions {
+        proxy_pass http://127.0.0.1:8092;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_buffering off;
+        proxy_read_timeout 300s;
+    }
+
+    # 探活接口
+    location /opencode-health {
+        proxy_pass http://127.0.0.1:8091/health;
+    }
+}
+```
+
+重新加载 Nginx 配置命令：
+```bash
+nginx -t && nginx -s reload
+```
+
+---
+
+## 八、 Desktop 桌面端打包与产物
+
+在 `packages/desktop` 目录下执行多架构桌面打包：
+
+```bash
+cd packages/desktop
+
+# 打包 macOS x64 (生成 DMG 与 ZIP 安装包，内置内嵌 CLI 与按平台隔离的 OCR 引擎)
+bun run script/package-mac-x64.ts
+```
+
+### 打包输出产物：
+- `dist/opencode-desktop-mac-x64.dmg` (约 305MB)
+- `dist/opencode-desktop-mac-x64.zip` (约 252MB)
+- `dist/mac/OpenCode Dev.app` (未打包应用目录，供本地直接运行调试)
+
+
