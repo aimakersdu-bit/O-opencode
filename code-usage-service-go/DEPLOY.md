@@ -313,8 +313,8 @@ bun run script/package-mac-x64.ts
 ```
 
 ### 打包输出产物：
-- `dist/opencode-desktop-mac-x64.dmg` (约 305MB)
-- `dist/opencode-desktop-mac-x64.zip` (约 252MB)
-- `dist/mac/OpenCode Dev.app` (未打包应用目录，供本地直接运行调试)
+- `dist/opencode-desktop-mac-x64.dmg` (约 290MB，内核降级为 Electron 39.8.10，向下兼容 macOS 12+ Monterey)
+- `dist/opencode-desktop-mac-x64.zip` (约 280MB)
+- `dist/mac/OpenCode Dev.app` (未打包应用目录，供本地直接运行调试，`LSMinimumSystemVersion` 为 12.0)
 
 
