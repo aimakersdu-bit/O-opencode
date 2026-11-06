@@ -94,3 +94,9 @@ go build -o dist/code-usage-service-go ./cmd/server
 ```text
 Authorization: Bearer <token>
 ```
+
+## ECS 部署与运维 (Workbench)
+
+针对远程 ECS 实例（如 `i-0jle27a6ly22jmi67ybd`）的自动化上传、静态交叉编译、发夹路由回环配置、systemd 服务托管与接口验证，详细操作步骤请参阅：
+👉 [DEPLOY.md](./DEPLOY.md)
+

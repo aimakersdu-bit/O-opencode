@@ -1,10 +1,10 @@
 {
   "server": {
-    "port": "8092"
+    "port": "8091"
   },
   "mysql": {
     "username": "root",
-    "password": "zzzccc129",
+    "password": "ceb1175bca2efb7886c2ab9236eaf7e4",
     "addr": "127.0.0.1:3306",
     "database": "opencode_analytics"
   },
@@ -12,16 +12,16 @@
     "token": ""
   },
   "log": {
-    "file": "./info.log"
+    "file": "/var/log/iba/code-usage-service/info.log"
   },
   "ldap": {
     "enabled": true,
-    "serverUri": "ldap://172.19.130.3:389",
+    "serverUri": "ldap://8.160.163.69:389",
     "useSsl": false,
-    "bindDn": "baixin_coder@oa.bx",
-    "bindPassword": "8dErNZ8@",
+    "bindDn": "cn=baixin_coder,ou=中信百信银行,dc=oa,dc=bx",
+    "bindPassword": "Baixin@Coder2026",
     "userSearchBase": "OU=中信百信银行,DC=oa,DC=bx",
-    "userSearchFilter": "(&(objectCategory=person)(objectClass=user)(|(userPrincipalName={username})(mail={email})))",
+    "userSearchFilter": "(&(objectCategory=person)(objectClass=user)(|(sAMAccountName={username})(cn={username})(userPrincipalName={username})(mail={email})))",
     "usernameAttribute": "cn",
     "emailAttribute": "mail",
     "displayNameAttribute": "displayName",
