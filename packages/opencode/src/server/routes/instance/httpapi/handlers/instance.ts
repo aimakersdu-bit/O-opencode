@@ -49,9 +49,9 @@ export const instanceHandlers = HttpApiBuilder.group(InstanceHttpApi, "instance"
     })
 
     const getVcsDiff = Effect.fn("InstanceHttpApi.vcsDiff")(function* (ctx: {
-      query: { mode: Vcs.Mode; context?: number }
+      query: { mode: Vcs.Mode; ref?: string; context?: number }
     }) {
-      return yield* vcs.diff(ctx.query.mode, { context: ctx.query.context })
+      return yield* vcs.diff(ctx.query.mode, { ref: ctx.query.ref, context: ctx.query.context })
     })
 
     const getVcsDiffRaw = Effect.fn("InstanceHttpApi.vcsDiffRaw")(function* () {
@@ -71,6 +71,12 @@ export const instanceHandlers = HttpApiBuilder.group(InstanceHttpApi, "instance"
             }),
         ),
       )
+    })
+
+    const getVcsLog = Effect.fn("InstanceHttpApi.vcsLog")(function* (ctx: {
+      query: { limit?: number }
+    }) {
+      return yield* vcs.log(ctx.query.limit)
     })
 
     const getCommand = Effect.fn("InstanceHttpApi.command")(function* () {
@@ -101,6 +107,7 @@ export const instanceHandlers = HttpApiBuilder.group(InstanceHttpApi, "instance"
       .handle("vcsDiff", getVcsDiff)
       .handle("vcsDiffRaw", getVcsDiffRaw)
       .handle("vcsApply", applyVcs)
+      .handle("vcsLog", getVcsLog)
       .handle("command", getCommand)
       .handle("agent", getAgent)
       .handle("skill", getSkill)

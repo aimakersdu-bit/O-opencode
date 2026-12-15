@@ -146,7 +146,7 @@ export function SessionHeader() {
   const settings = useSettings()
   const sync = useSync()
   const terminal = useTerminal()
-  const { params, view } = useSessionLayout()
+  const { params, tabs, view } = useSessionLayout()
 
   const projectDirectory = createMemo(() => decode64(params.dir) ?? "")
   const project = createMemo(() => {
@@ -462,6 +462,23 @@ export function SessionHeader() {
                     </TooltipKeybind>
 
                     <div class="hidden md:flex items-center gap-1 shrink-0">
+                      <Tooltip placement="bottom" value="OCR 代码审查控制台">
+                        <Button
+                          variant="ghost"
+                          class="group/ocr-toggle titlebar-icon px-1.5 h-6 text-xs flex items-center gap-1 text-text-weak hover:text-brand-400 border border-border-base/50 rounded"
+                          onClick={() => {
+                            if (!view().reviewPanel.opened()) {
+                              view().reviewPanel.open()
+                            }
+                            tabs().setActive("ocr")
+                          }}
+                          aria-label="打开 OCR 代码审查控制台"
+                        >
+                          <Icon size="small" name="code" class="text-brand-400" />
+                          <span class="text-xs font-medium">CR</span>
+                        </Button>
+                      </Tooltip>
+
                       <TooltipKeybind
                         title={language.t("command.review.toggle")}
                         keybind={command.keybind("review.toggle")}

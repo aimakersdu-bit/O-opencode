@@ -186,7 +186,7 @@ export async function spawnLocalServer(
 export async function checkHealth(url: string, password?: string | null): Promise<boolean> {
   let healthUrls: URL[]
   try {
-    healthUrls = [new URL("/api/health", url), new URL("/global/health", url)]
+    healthUrls = [new URL("/global/health", url), new URL("/api/health", url)]
   } catch {
     return false
   }

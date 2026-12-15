@@ -148,6 +148,23 @@ const targetOnlyPackageExcludes = (() => {
   return excludes
 })()
 
+const ocrFilter = (() => {
+  const target = process.env.OPENCODE_DESKTOP_TARGET
+  if (target === "darwin-x64") return ["ocr-darwin-x64"]
+  if (target === "darwin-arm64") return ["ocr-darwin-arm64"]
+  if (target === "win32-x64") return ["ocr-windows-x64.exe"]
+  if (target === "win32-arm64") return ["ocr-windows-arm64.exe"]
+  if (target === "linux-x64") return ["ocr-linux-x64"]
+  if (target === "linux-arm64") return ["ocr-linux-arm64"]
+  if (target?.startsWith("win32")) return ["ocr-windows-*"]
+  if (target?.startsWith("darwin")) return ["ocr-darwin-*"]
+  if (target?.startsWith("linux")) return ["ocr-linux-*"]
+  if (process.platform === "win32") return ["ocr-windows-*"]
+  if (process.platform === "darwin") return ["ocr-darwin-*"]
+  if (process.platform === "linux") return ["ocr-linux-*"]
+  return ["ocr-*"]
+})()
+
 const APP_IDS = {
   dev: "ai.opencode.desktop.dev",
   beta: "ai.opencode.desktop.beta",
@@ -191,7 +208,13 @@ const getBase = (appId: string): Configuration => ({
           {
             from: "resources/",
             to: "",
-            filter: ["opencode-cli*"],
+            filter: [
+              process.env.OPENCODE_DESKTOP_TARGET?.startsWith("win32")
+                ? "opencode-cli.exe"
+                : process.env.OPENCODE_DESKTOP_TARGET
+                  ? "opencode-cli"
+                  : "opencode-cli*",
+            ],
           },
         ]
       : []),
@@ -199,6 +222,16 @@ const getBase = (appId: string): Configuration => ({
       from: "native/",
       to: "native/",
       filter: ["index.js", "index.d.ts", "build/Release/mac_window.node", "swift-build/**"],
+    },
+    {
+      from: "../opencode/resources/bin",
+      to: "bin",
+      filter: ocrFilter,
+    },
+    {
+      from: "../opencode/resources/superpowers",
+      to: "superpowers",
+      filter: ["**/*", "!**/.DS_Store"],
     },
   ],
   mac: {

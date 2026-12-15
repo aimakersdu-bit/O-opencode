@@ -35,9 +35,27 @@ type CompatiblePermissionApi = Omit<ServerApi["permission"], "reply"> & {
     input: Parameters<ServerApi["permission"]["reply"]>[0] & { location?: { directory?: string } },
   ) => ReturnType<ServerApi["permission"]["reply"]>
 }
-export type CompatibleApi = Omit<ServerApi, "session" | "permission"> & {
+export type CompatibleVcsCommitItem = {
+  hash: string
+  shortHash: string
+  message: string
+  author: string
+  time: string
+}
+export type CompatibleVcsDiffInput = Parameters<ServerApi["vcs"]["diff"]>[0] & { ref?: string }
+type CompatibleVcsApi = Omit<ServerApi["vcs"], "diff"> & {
+  diff: (
+    input: CompatibleVcsDiffInput,
+    requestOptions?: Parameters<ServerApi["vcs"]["diff"]>[1],
+  ) => ReturnType<ServerApi["vcs"]["diff"]>
+  log: (
+    input?: { limit?: number; location?: { directory?: string } },
+  ) => Promise<{ data: CompatibleVcsCommitItem[] }>
+}
+export type CompatibleApi = Omit<ServerApi, "session" | "permission" | "vcs"> & {
   readonly session: CompatibleSessionApi
   readonly permission: CompatiblePermissionApi
+  readonly vcs: CompatibleVcsApi
 }
 type LegacyPrompt = {
   agent?: string
@@ -85,9 +103,17 @@ function sessionInfo(session: Session): SessionInfo {
 
 export function createCompatibleApi(input: CompatibleInput): CompatibleApi {
   const v1 = createV1Api(input)
+  const current: CompatibleApi = {
+    ...input.current,
+    vcs: {
+      ...input.current.vcs,
+      diff: v1.vcs.diff,
+      log: v1.vcs.log,
+    },
+  }
   return lazyApi(
-    input.protocol.then((protocol) => (protocol === "v1" ? v1 : input.current)),
-    input.current,
+    input.protocol.then((protocol) => (protocol === "v1" ? v1 : current)),
+    current,
   )
 }
 
@@ -340,13 +366,19 @@ function createV1Api(input: CompatibleInput): CompatibleApi {
         const result = await legacy(value?.location).vcs.status()
         return located(result.data ?? [], value?.location)
       },
-      async diff(value: Parameters<ServerApi["vcs"]["diff"]>[0]) {
-        const result = await legacy(value.location).vcs.diff({
-          mode: value.mode === "working" ? "git" : value.mode,
-          context: value.context,
+      async diff(value: Parameters<CompatibleVcsApi["diff"]>[0]) {
+        const client = legacy(value.location) as any
+        const result = await client.client.get({
+          url: "/vcs/diff",
+          query: {
+            directory: value.location?.directory,
+            mode: value.mode === "working" ? "git" : value.mode,
+            context: value.context,
+            ref: value.ref,
+          },
         })
         return located(
-          (result.data ?? []).map((file) => ({
+          (result.data ?? []).map((file: any) => ({
             file: file.file,
             patch: file.patch ?? "",
             additions: file.additions,
@@ -354,6 +386,26 @@ function createV1Api(input: CompatibleInput): CompatibleApi {
             status: file.status ?? "modified",
           })),
           value.location,
+        )
+      },
+      async log(value?: { limit?: number; location?: { directory?: string } }) {
+        const client = legacy(value?.location) as any
+        const result = await client.client.get({
+          url: "/vcs/log",
+          query: {
+            directory: value?.location?.directory,
+            limit: value?.limit ?? 15,
+          },
+        })
+        return located(
+          (result.data ?? []).map((item: any) => ({
+            hash: item.hash,
+            shortHash: item.shortHash,
+            message: item.message,
+            author: item.author,
+            time: item.time,
+          })),
+          value?.location,
         )
       },
     },

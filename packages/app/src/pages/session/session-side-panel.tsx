@@ -1,4 +1,4 @@
-import { For, Match, Show, Switch, createEffect, createMemo, onCleanup, type JSX } from "solid-js"
+import { For, Match, Show, Switch, createEffect, createMemo, createSignal, onCleanup, type JSX } from "solid-js"
 import { createStore } from "solid-js/store"
 import { createMediaQuery } from "@solid-primitives/media"
 import { DragDropProvider as DndKitProvider, PointerSensor } from "@dnd-kit/solid"
@@ -34,10 +34,14 @@ import { SessionContextUsage } from "@/components/session-context-usage"
 
 const reviewTabID = "session-side-panel-review-tab"
 const reviewTabPanelID = "session-side-panel-review-tabpanel"
+const ocrTabID = "session-side-panel-ocr-tab"
+const ocrTabPanelID = "session-side-panel-ocr-tabpanel"
 const fileBrowserTabPanelID = "session-side-panel-file-browser-tabpanel"
+import { OcrReviewPanel, type OcrFinding } from "./ocr-review"
 import { SessionContextTab, SortableTab, SortableTabV2, FileVisual } from "@/components/session"
 import { OpenInAppV2 } from "@/components/session/open-in-app-v2"
 import { useCommand } from "@/context/command"
+import { useComments } from "@/context/comments"
 import { useFile, type SelectedLineRange } from "@/context/file"
 import { useLanguage } from "@/context/language"
 import { useLayout } from "@/context/layout"
@@ -85,6 +89,7 @@ export function SessionSidePanel(props: {
   const layout = useLayout()
   const settings = useSettings()
   const file = useFile()
+  const comments = useComments()
   const language = useLanguage()
   const command = useCommand()
   const dialog = useDialog()
@@ -173,6 +178,30 @@ export function SessionSidePanel(props: {
     setActive: tabs().setActive,
   })
 
+  const handleViewFinding = (finding: OcrFinding) => {
+    const filePath = file.pathFromTab(file.tab(finding.file)) ?? finding.file
+    const startLine = Math.max(1, finding.line || 1)
+    const existing = comments.list(filePath).find(
+      (c) => c.selection.start === startLine && c.comment.includes(finding.issue),
+    )
+    if (!existing) {
+      const parts = [
+        `[${finding.severity.toUpperCase()}] ${finding.ruleId ? `${finding.ruleId}: ` : ""}${finding.issue}`,
+        finding.recommendation ? `\n修复建议:\n${finding.recommendation}` : "",
+      ].filter(Boolean)
+      comments.add({
+        file: filePath,
+        selection: { start: startLine, end: startLine },
+        comment: parts.join("\n"),
+      })
+    } else {
+      comments.setFocus({ file: filePath, id: existing.id })
+    }
+    file.setSelectedLines(filePath, { start: startLine, end: startLine })
+    props.focusReviewDiff(filePath)
+    openTab(file.tab(filePath))
+  }
+
   const tabState = createSessionTabs({
     tabs,
     pathFromTab: file.pathFromTab,
@@ -187,6 +216,13 @@ export function SessionSidePanel(props: {
   const openedTabs = tabState.openedTabs
   const activeTab = tabState.activeTab
   const activeFileTab = tabState.activeFileTab
+
+  const [ocrMounted, setOcrMounted] = createSignal(false)
+  createEffect(() => {
+    if (activeTab() === "ocr") {
+      setOcrMounted(true)
+    }
+  })
 
   const fileTreeTab = () => layout.fileTree.tab()
 
@@ -238,7 +274,7 @@ export function SessionSidePanel(props: {
   })
   const fileBrowserVisible = createMemo(() => {
     const active = activeTab()
-    return active !== "review" && active !== "context" && active !== "empty"
+    return active !== "review" && active !== "ocr" && active !== "context" && active !== "empty"
   })
   const openFileKeybind = createMemo(() => command.keybindParts("file.open"))
   const closeTabKeybind = createMemo(() => command.keybindParts("tab.close"))
@@ -363,6 +399,16 @@ export function SessionSidePanel(props: {
                                   </div>
                                 </Tabs.Trigger>
                               </Show>
+                              <Tabs.Trigger
+                                value="ocr"
+                                id={ocrTabID}
+                                aria-controls={activeTab() === "ocr" ? ocrTabPanelID : undefined}
+                              >
+                                <div class="flex items-center gap-1.5">
+                                  <Icon name="code" size="small" class="text-brand-400" />
+                                  <div>AICodeReview</div>
+                                </div>
+                              </Tabs.Trigger>
                               <Show when={contextOpen()}>
                                 <Tabs.Trigger
                                   value="context"
@@ -477,6 +523,28 @@ export function SessionSidePanel(props: {
                             </div>
                           </Show>
 
+                          <Show when={ocrMounted()}>
+                            <div
+                              id={ocrTabPanelID}
+                              role="tabpanel"
+                              aria-labelledby={ocrTabID}
+                              data-slot="tabs-content"
+                              class="flex flex-col h-full overflow-hidden contain-strict"
+                              classList={{ hidden: activeTab() !== "ocr" }}
+                              inert={activeTab() !== "ocr" || undefined}
+                            >
+                              <OcrReviewPanel
+                                diffs={props.diffs}
+                                sessionID={() => params.id ?? ""}
+                                onViewFile={(filePath) => {
+                                  props.focusReviewDiff(filePath)
+                                  openTab(file.tab(filePath))
+                                }}
+                                onViewFinding={handleViewFinding}
+                              />
+                            </div>
+                          </Show>
+
                           <Show when={activeTab() === "empty"}>
                             <Tabs.Content value="empty" class="flex flex-col h-full overflow-hidden contain-strict">
                               <div class="relative pt-2 flex-1 min-h-0 overflow-hidden">
@@ -571,6 +639,16 @@ export function SessionSidePanel(props: {
                                   : language.t("session.tab.review")}
                               </Tabs.Trigger>
                             </Show>
+                            <Tabs.Trigger
+                              value="ocr"
+                              id={`${ocrTabID}-v2`}
+                              aria-controls={activeTab() === "ocr" ? ocrTabPanelID : undefined}
+                            >
+                              <div class="flex items-center gap-1.5">
+                                <Icon name="code" size="small" class="text-brand-400" />
+                                <div>AICodeReview</div>
+                              </div>
+                            </Tabs.Trigger>
                             <Show when={contextOpen()}>
                               <Tabs.Trigger
                                 value="context"
@@ -705,6 +783,28 @@ export function SessionSidePanel(props: {
                           </div>
                         </Show>
 
+                        <Show when={ocrMounted()}>
+                          <div
+                            id={ocrTabPanelID}
+                            role="tabpanel"
+                            aria-labelledby={ocrTabID}
+                            data-slot="tabs-content"
+                            class="flex flex-col h-full overflow-hidden contain-strict"
+                            classList={{ hidden: activeTab() !== "ocr" }}
+                            inert={activeTab() !== "ocr" || undefined}
+                          >
+                            <OcrReviewPanel
+                              diffs={props.diffs}
+                              sessionID={() => params.id ?? ""}
+                              onViewFile={(filePath) => {
+                                props.focusReviewDiff(filePath)
+                                openTab(file.tab(filePath))
+                              }}
+                              onViewFinding={handleViewFinding}
+                            />
+                          </div>
+                        </Show>
+
                         <Show when={activeTab() === "empty"}>
                           <Tabs.Content value="empty" class="flex flex-col h-full overflow-hidden contain-strict">
                             <div class="relative pt-2 flex-1 min-h-0 overflow-hidden">
@@ -724,6 +824,10 @@ export function SessionSidePanel(props: {
                               <SessionContextTab />
                             </div>
                           </Tabs.Content>
+                        </Show>
+
+                        <Show when={activeFileTab()} keyed>
+                          {(tab) => <FileTabContent tab={tab} />}
                         </Show>
 
                         <Show when={fileBrowserMounted()}>

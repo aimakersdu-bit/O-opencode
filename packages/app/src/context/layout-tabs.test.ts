@@ -63,6 +63,12 @@ describe("openSessionTab", () => {
     )
   })
 
+  test("keeps the preview when switching to OCR", () => {
+    expect(openSessionTab(state(["file://a.ts"], "file://a.ts", "file://a.ts"), "ocr")).toEqual(
+      state(["file://a.ts"], "ocr", "file://a.ts"),
+    )
+  })
+
   test("replaces a restored Open File placeholder with a direct open", () => {
     expect(openSessionTab(state(["file://a.ts", SESSION_OPEN_FILE_TAB], SESSION_OPEN_FILE_TAB), "file://b.ts")).toEqual(
       state(["file://a.ts", "file://b.ts"], "file://b.ts"),

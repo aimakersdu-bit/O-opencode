@@ -29,6 +29,7 @@ async function checkMacosApp(appName: string) {
 
   for (const location of locations) {
     if (await exists(location)) return true
+
   }
 
   return execFilePromise("which", [appName])

@@ -45,7 +45,7 @@ export const createSessionTabs = (input: TabsInput) => {
         .tabs()
         .all()
         .flatMap((tab) => {
-          if (tab === "context" || tab === "review") return []
+          if (tab === "context" || tab === "review" || tab === "ocr") return []
           if (tab === SESSION_OPEN_FILE_TAB && !fileBrowser()) return []
           const value = input.pathFromTab(tab) ? input.normalizeTab(tab) : tab
           if (seen.has(value)) return []
@@ -64,6 +64,7 @@ export const createSessionTabs = (input: TabsInput) => {
     if (active === "context") return active
     if (active === SESSION_OPEN_FILE_TAB && openFileOpen()) return active
     if (active === "review" && review()) return active
+    if (active === "ocr") return active
     if (active && input.pathFromTab(active)) return input.normalizeTab(active)
 
     const first = openedTabs()[0]
@@ -207,3 +208,20 @@ export const createSizing = () => {
 }
 
 export type Sizing = ReturnType<typeof createSizing>
+
+export function findCommentOrLineAnchor(commentId: string, line: number): HTMLElement | null {
+  if (typeof document === "undefined") return null
+  const commentSelector = `[data-comment-id="${commentId}"]`
+  const lineSelector = `[data-line="${line}"]`
+  const direct = document.querySelector(commentSelector) || document.querySelector(lineSelector)
+  if (direct instanceof HTMLElement) return direct
+
+  const containers = document.querySelectorAll("diffs-container")
+  for (const container of containers) {
+    const root = container.shadowRoot
+    if (!root) continue
+    const found = root.querySelector(commentSelector) || root.querySelector(lineSelector)
+    if (found instanceof HTMLElement) return found
+  }
+  return null
+}

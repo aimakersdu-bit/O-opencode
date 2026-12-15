@@ -647,7 +647,8 @@ export function createPromptSubmit(input: PromptSubmitInput) {
       if (restoreInput()) restoreCommentItems(submission.target(), commentItems)
     }
     if (pendingNavigation) {
-      await sending.then(() => navigate(pendingNavigation)).catch(failed)
+      const target = pendingNavigation
+      await sending.then(() => navigate(target)).catch(failed)
       return
     }
     void sending.catch(failed)

@@ -93,7 +93,7 @@ function extractElements(
       if (typeof drawing !== "object" || drawing == null) continue
       const blip = findBlip(drawing as Record<string, unknown>)
       if (blip) {
-        const rId = blip["@_r:embed"] ?? blip["@_r:link"] ?? ""
+        const rId = String(blip["@_r:embed"] ?? blip["@_r:link"] ?? "")
         if (rId) {
           const image = createImageElement(rId, idToFilename, zip)
           if (image) elements.push(image)

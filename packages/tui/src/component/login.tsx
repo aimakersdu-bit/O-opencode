@@ -1,9 +1,9 @@
 import { InputRenderable } from "@opentui/core"
 import { useKeyboard } from "@opentui/solid"
 import { Show, createEffect, createSignal, onMount, type ParentProps } from "solid-js"
-import { useSDK } from "@tui/context/sdk"
-import { useTheme } from "@tui/context/theme"
-import { useRoute } from "@tui/context/route"
+import { useSDK } from "../context/sdk"
+import { useTheme } from "../context/theme"
+import { useRoute } from "../context/route"
 import { Logo } from "./logo"
 import { Spinner } from "./spinner"
 

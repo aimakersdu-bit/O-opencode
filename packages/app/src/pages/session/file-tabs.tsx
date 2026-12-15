@@ -22,7 +22,7 @@ import { usePrompt } from "@/context/prompt"
 import { useSettings } from "@/context/settings"
 import { getSessionHandoff } from "@/pages/session/handoff"
 import { useSessionLayout } from "@/pages/session/session-layout"
-import { createSessionTabs } from "@/pages/session/helpers"
+import { createSessionTabs, findCommentOrLineAnchor } from "@/pages/session/helpers"
 
 type SessionFileViewProps = {
   tab: string
@@ -207,7 +207,7 @@ function createScrollSync(input: { tab: () => string; view: ReturnType<typeof us
 
 export function FileTabContent(props: { tab: string }) {
   return (
-    <Tabs.Content value={props.tab}>
+    <Tabs.Content value={props.tab} class="flex flex-col h-full overflow-hidden contain-strict">
       <SessionFileView tab={props.tab} />
     </Tabs.Content>
   )
@@ -427,6 +427,18 @@ function SessionFileViewV1(props: { tab: string }) {
     if (!target) return
 
     commentsUi.note.openComment(target.id, target.selection, { cancelDraft: true })
+
+    const scrollTo = (attempt: number) => {
+      const anchor = findCommentOrLineAnchor(target.id, target.selection.start)
+      if (anchor instanceof HTMLElement) {
+        anchor.scrollIntoView({ block: "center", behavior: "smooth" })
+        return
+      }
+      if (attempt >= 120) return
+      requestAnimationFrame(() => scrollTo(attempt + 1))
+    }
+    requestAnimationFrame(() => scrollTo(0))
+
     requestAnimationFrame(() => comments.clearFocus())
   })
 
@@ -710,6 +722,18 @@ function SessionFileViewV2(props: { tab: string }) {
     if (!target) return
 
     commentsUi.note.openComment(target.id, target.selection, { cancelDraft: true })
+
+    const scrollTo = (attempt: number) => {
+      const anchor = findCommentOrLineAnchor(target.id, target.selection.start)
+      if (anchor instanceof HTMLElement) {
+        anchor.scrollIntoView({ block: "center", behavior: "smooth" })
+        return
+      }
+      if (attempt >= 120) return
+      requestAnimationFrame(() => scrollTo(attempt + 1))
+    }
+    requestAnimationFrame(() => scrollTo(0))
+
     requestAnimationFrame(() => comments.clearFocus())
   })
 
