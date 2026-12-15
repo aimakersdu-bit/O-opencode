@@ -31,9 +31,10 @@ export function generate(model: ModelV2Info): ModelV2Info["variants"] {
   if (model.api.type !== "aisdk" || model.api.package !== "@ai-sdk/openai-compatible") return []
   const ids = `${model.id} ${model.api.id}`.toLowerCase()
   if (!["glm-5.2", "glm-5-2", "glm-5p2"].some((name) => ids.includes(name))) return []
-  return ["high", "max"].map((id) => ({
+  const effort: Record<string, number> = { high: 50, max: 100 }
+  return (["high", "max"] as const).map((id) => ({
     id,
     headers: {},
-    body: { reasoning_effort: id },
+    body: { chat_template_kwargs: { thinking: true, reasoning_effort: effort[id] } },
   }))
 }
